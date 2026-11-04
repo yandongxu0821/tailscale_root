@@ -10,6 +10,13 @@ object BinaryInstaller {
 
     private const val INSTALL_PATH = "/data/local/tailscale/"
 
+    /**
+     * 对外暴露给其他 root shell 应用使用的 CLI 入口。
+     * 放在独立目录，避免和真实的 tailscale 二进制重名。
+     */
+    private const val CLI_PATH = "/data/local/bin/"
+    private const val CLI_NAME = "tailscale"
+
     @SuppressLint("SetWorldReadable")
     private fun extractAndCopyBinary(context: Context, assetName: String, outputName: String): Boolean {
         return try {
@@ -38,6 +45,37 @@ object BinaryInstaller {
         }
     }
 
+    /**
+     * 安装 CLI 入口脚本。
+     *
+     * 供其他拥有 root shell 的应用直接调用，例如：
+     *   su -c "/data/local/bin/tailscale status"
+     *   su -c "/data/local/bin/tailscale up --authkey=..."
+     * 脚本会自动补上 --socket 参数，调用方无需关心 socket 路径。
+     */
+    @SuppressLint("SetWorldReadable")
+    fun installCliWrapper(context: Context): Boolean {
+        return try {
+            val wrapper = File(context.filesDir, "tailscale_cli_wrapper")
+            wrapper.writeText(
+                "#!/system/bin/sh\n" +
+                    "exec ${getTailscalePath()} --socket=${getTailscaleSockPath()} \"\$@\"\n"
+            )
+            wrapper.setReadable(true, false)
+            wrapper.setExecutable(true, false)
+
+            val dstPath = CLI_PATH + CLI_NAME
+            val cmd = "mkdir -p $CLI_PATH && cp ${wrapper.absolutePath} $dstPath && chmod 755 $dstPath"
+            val code = Runtime.getRuntime().exec(arrayOf("su", "-c", cmd)).waitFor()
+            LogCollector.log("安装 CLI 入口 $dstPath，返回码: $code")
+
+            code == 0
+        } catch (e: Exception) {
+            LogCollector.log("安装 CLI 入口失败: ${e.message}")
+            false
+        }
+    }
+
     fun installAllBinaries(context: Context): Boolean {
         return try {
             // 创建目标目录
@@ -47,8 +85,13 @@ object BinaryInstaller {
 
             val ok1 = extractAndCopyBinary(context, "tailscaled", "tailscaled")
             val ok2 = extractAndCopyBinary(context, "tailscale", "tailscale")
+            val ok3 = installCliWrapper(context)
 
-            ok1 && ok2
+            if (ok1 && ok2 && ok3) {
+                LogCollector.log("CLI 已就绪：${getCliPath()}（root shell 可直接调用，无需 --socket）")
+            }
+
+            ok1 && ok2 && ok3
         } catch (e: Exception) {
             LogCollector.log("安装失败: ${e.message}")
             false
@@ -58,5 +101,8 @@ object BinaryInstaller {
     fun getTailscaledPath(): String = INSTALL_PATH + "tailscaled"
     fun getTailscalePath(): String = INSTALL_PATH + "tailscale"
     fun getTailscaleSockPath(): String = INSTALL_PATH + "tailscaled.sock"
+
+    /** 其他 root shell 应用应使用的 CLI 入口路径。 */
+    fun getCliPath(): String = CLI_PATH + CLI_NAME
     // fun getInstallPath(): String = INSTALL_PATH
 }

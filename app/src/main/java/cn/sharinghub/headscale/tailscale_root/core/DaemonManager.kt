@@ -1,5 +1,7 @@
 package cn.sharinghub.headscale.tailscale_root.core
 
+import android.content.Context
+import android.preference.PreferenceManager
 import cn.sharinghub.headscale.tailscale_root.util.LogCollector
 
 object DaemonManager {
@@ -9,24 +11,30 @@ object DaemonManager {
     private const val SOCKET_PATH = "/data/local/tailscale/tailscaled.sock"
     private const val PORT = 41641
 
-    /**
-     * 启动 tailscaled 守护进程
-     */
-    private var tailscaledProcess: Process? = null
+    fun startDaemon(context: Context, useProxy: Boolean = false): Boolean {
+        // 避免重复启动导致多个 tailscaled 实例
+        if (isRunning()) {
+            LogCollector.log("tailscaled 已在运行，跳过启动", "app")
+            return true
+        }
 
-    fun startDaemon(useProxy: Boolean = false): Boolean {
-        LogCollector.log("tailscaled 正在启动...")
+        LogCollector.log("tailscaled 正在启动...", "app")
 
         try {
             // 启动前准备
+            LogCollector.ensureReady()
+
             RootShell.exec(listOf(
                 "setenforce 0",
                 "mkdir -p /dev/net",
                 "ln -sf /dev/tun /dev/net/tun",
-                "chmod 755 ${BinaryInstaller.getTailscaledPath()}"
+                "rm -f $SOCKET_PATH",
+                "chmod 755 ${BinaryInstaller.getTailscaledPath()}",
+                "chmod 755 ${BinaryInstaller.getTailscalePath()}"
             ))
 
-            // 构造命令行
+            // 构造 tailscaled 命令行。
+            // tailscaled 本身没有 --logfile 参数，全部日志靠 shell 重定向落盘。
             val tailscaleCmd = "${BinaryInstaller.getTailscaledPath()} " +
                     "--tun=tailscale0 " +
                     "--state=$STATE_PATH " +
@@ -34,41 +42,70 @@ object DaemonManager {
                     "--port=$PORT"
 
             val fullCmd = if (useProxy) {
-                "export HTTP_PROXY=socks5://127.0.0.1:10808; " +
-                "export HTTPS_PROXY=socks5://127.0.0.1:10808; " +
-                "export ALL_PROXY=socks5://127.0.0.1:10808; " +
-                tailscaleCmd
+                val prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+                val useSocks = prefs.getBoolean("proxy_use_socks", true)
+                val socks5 = prefs.getString("socks5_proxy_url", "socks5://127.0.0.1:1080").orEmpty().trim()
+                val httpProxy = prefs.getString("http_proxy_url", "http://127.0.0.1:8080").orEmpty().trim()
+
+                val envPrefix = if (useSocks && socks5.isNotBlank()) {
+                    // SOCKS5：套 ALL_PROXY + HTTP_PROXY + HTTPS_PROXY
+                    "export ALL_PROXY=$socks5; " +
+                    "export HTTP_PROXY=$socks5; " +
+                    "export HTTPS_PROXY=$socks5; "
+                } else if (!useSocks && httpProxy.isNotBlank()) {
+                    // HTTP：只设 HTTP_PROXY + HTTPS_PROXY
+                    "unset ALL_PROXY; " +
+                    "export HTTP_PROXY=$httpProxy; " +
+                    "export HTTPS_PROXY=$httpProxy; "
+                } else {
+                    // 开关打开但对应 URL 为空 — 不设代理 env，打日志提示
+                    LogCollector.log("use_proxy=true 但代理 URL 为空（useSocks=$useSocks），跳过代理环境变量", "app")
+                    ""
+                }
+
+                val activeType = if (useSocks) "SOCKS5" else "HTTP"
+                val activeUrl = if (useSocks) socks5 else httpProxy
+                LogCollector.log("使用代理: $activeType ${activeUrl.ifBlank { "(空)" }}", "app")
+
+                envPrefix + tailscaleCmd
             } else {
                 tailscaleCmd
             }
 
-            val cmd = listOf("su", "-c", fullCmd)
+            // 日志文件路径
+            val logPath = LogCollector.LOG_PATH
 
-            val builder = ProcessBuilder(cmd)
-            builder.redirectErrorStream(true) // stderr 合并到 stdout
+            // shell 重定向：tailscaled 的 stdout+stderr 全部追加到日志文件
+            val finalCmd = "$fullCmd >> $logPath 2>&1 &"
 
-            tailscaledProcess = builder.start()
+            LogCollector.log("执行：$finalCmd", "app")
+            val result = RootShell.exec(finalCmd)
+            LogCollector.log("root 命令返回 success=${result.success}", "app")
 
-            // 异步读取日志
-            Thread {
-                val reader = tailscaledProcess!!.inputStream.bufferedReader()
-                reader.forEachLine { line ->
-                    LogCollector.log(line, tag = "daemon")
-                }
-            }.start()
+            // 轮询等待进程真正出现（开机时系统繁忙，启动可能偏慢）
+            var started = isRunning()
+            var waited = 1_500
+            while (!started && waited < 6_000) {
+                Thread.sleep(1_000)
+                waited += 1_000
+                started = isRunning()
+            }
 
-            LogCollector.log("tailscaled 启动成功")
-            return true
+            LogCollector.log(
+                if (started) "tailscaled 启动完成" else "⚠ tailscaled 未检测到运行进程",
+                "app"
+            )
+            return started
 
         } catch (e: Exception) {
-            e.printStackTrace()
-            LogCollector.log("tailscaled 启动失败：${e.message}")
+            val msg = e.message ?: e.javaClass.name
+            LogCollector.log("tailscaled 启动异常：$msg", "app")
             return false
         }
     }
 
     /**
-     * 停止 tailscaled 守护进程（简单暴力）
+     * 停止 tailscaled 守护进程
      */
     fun stopDaemon(): Boolean {
         val commands = listOf(
@@ -76,55 +113,85 @@ object DaemonManager {
             "rm -rf $SOCKET_PATH"
         )
         val result = RootShell.exec(commands)
+        LogCollector.log("tailscaled 停止：success=${result.success}", "app")
         return result.success
     }
 
     /**
-     * 启动 tailscale 网络连接（需要登录或 authkey）
-     * 已被弃用，并升级为支持全部参数的选项页
+     * 建立 tailscale 网络连接
      */
-//    fun tailscaleUp(authKey: String? = null): RootShell.CommandResult {
-//        val baseCmd = "${BinaryInstaller.getTailscalePath()} --socket=$SOCKET_PATH up"
-//        val fullCmd = if (!authKey.isNullOrBlank()) "$baseCmd --authkey=$authKey" else baseCmd
-//        return RootShell.exec(fullCmd)
-//    }
-
-    /**
-     * 停止 tailscale 网络连接
-     */
-    fun tailscaleDown(): RootShell.CommandResult {
-        return RootShell.exec(listOf(
-            "cd $BINARY_PATH",
-            "${BinaryInstaller.getTailscalePath()} --socket=$SOCKET_PATH down"
-        ))
+    fun tailscaleUp(authKey: String? = null): RootShell.CommandResult {
+        val baseCmd = "${BinaryInstaller.getTailscalePath()} --socket=$SOCKET_PATH up"
+        val fullCmd = if (!authKey.isNullOrBlank()) "$baseCmd --authkey=$authKey" else baseCmd
+        val result = RootShell.exec(fullCmd)
+        LogCollector.logBlock("== tailscale up ==\n$fullCmd\nrc=${if (result.success) "ok" else "fail"}\n${result.output}", "app")
+        result.error.takeIf { it.isNotBlank() }?.let {
+            LogCollector.logBlock("stderr:\n$it", "app")
+        }
+        return result
     }
 
     /**
-     * 获取当前连接状态（tailscale status）
+     * 断开 tailscale 网络连接
+     */
+    fun tailscaleDown(): RootShell.CommandResult {
+        val cmd = listOf(
+            "cd $BINARY_PATH",
+            "${BinaryInstaller.getTailscalePath()} --socket=$SOCKET_PATH down"
+        )
+        val result = RootShell.exec(cmd)
+        LogCollector.logBlock("== tailscale down ==\nrc=${if (result.success) "ok" else "fail"}\n${result.output}", "app")
+        return result
+    }
+
+    /**
+     * 获取当前连接状态（tailscale status 文本）
      */
     fun getStatus(): RootShell.CommandResult {
-        val cmd = "${BinaryInstaller.getTailscalePath()} --socket=$SOCKET_PATH status"
-        return RootShell.exec(cmd)
+        return RootShell.exec(
+            "${BinaryInstaller.getTailscalePath()} --socket=$SOCKET_PATH status"
+        )
     }
 
     /**
      * 获取当前连接状态（tailscale status --json）
      */
     fun getStatusJson(): RootShell.CommandResult {
-        val cmd = "${BinaryInstaller.getTailscalePath()} --socket=$SOCKET_PATH status --json"
-        return RootShell.exec(cmd)
+        return RootShell.exec(
+            "${BinaryInstaller.getTailscalePath()} --socket=$SOCKET_PATH status --json"
+        )
     }
 
     /**
-     * 获取当前连接状态（tailscale netcheck）
+     * 对指定设备执行 tailscale ping（默认 10 次，逐行回调便于实时绘制）
+     */
+    fun tailscalePing(target: String, onLine: (String) -> Unit): RootShell.CommandResult {
+        val cmd = listOf(
+            "cd $BINARY_PATH",
+            "${BinaryInstaller.getTailscalePath()} --socket=$SOCKET_PATH ping --until-direct=false $target"
+        )
+        val result = RootShell.execStreaming(cmd, onLine)
+        LogCollector.logBlock(
+            "== tailscale ping --until-direct=false $target ==\nrc=${if (result.success) "ok" else "fail"}\n${result.output}",
+            "app"
+        )
+        result.error.takeIf { it.isNotBlank() }?.let {
+            LogCollector.logBlock("stderr:\n$it", "app")
+        }
+        return result
+    }
+
+    /**
+     * 获取 tailscale netcheck 结果
      */
     fun getNetCheck(): RootShell.CommandResult {
-        val cmd = "${BinaryInstaller.getTailscalePath()} --socket=$SOCKET_PATH netcheck"
-        return RootShell.exec(cmd)
+        return RootShell.exec(
+            "${BinaryInstaller.getTailscalePath()} --socket=$SOCKET_PATH netcheck"
+        )
     }
 
     /**
-     * 获取当前分配的 Tailscale IP 地址（提取自 status）
+     * 从 status 输出提取 100.x 的 Tailscale IP
      */
     fun getTailscaleIP(): String? {
         val result = getStatus()
@@ -134,24 +201,45 @@ object DaemonManager {
     }
 
     /**
-     * 从 Taildrop 获取接收到的文件
+     * 从 Taildrop 接收文件到 /sdcard/Download/Taildrop
      */
     fun recvFileFromTaildrop(): RootShell.CommandResult {
         val cmd = "${BinaryInstaller.getTailscalePath()} " +
                 "--socket=$SOCKET_PATH file get --verbose /sdcard/Download/Taildrop/"
-        return RootShell.exec(cmd)
+        val result = RootShell.exec(cmd)
+        LogCollector.logBlock("== tailscale file get ==\nrc=${if (result.success) "ok" else "fail"}\n${result.output}", "app")
+        return result
     }
 
     /**
-     * 检查 tailscaled 是否已启动（根据 socket 是否存在）
+     * tailscaled 是否已运行。
+     *
+     * 仅以进程是否存在为准，不使用 socket 判断：
+     *   - 进程崩溃后 socket 可能残留，仅看 socket 会误报"运行中"
+     *   - 进程刚启动时 socket 尚未创建，仅看 socket 会误报"未运行"
+     *
+     * 注意：不能用 `ps | grep tailscaled` 判断——执行该命令的 shell 命令行里本身就含
+     * "tailscaled" 字样，grep 会匹配到自身，导致永远返回"运行中"。
      */
     fun isRunning(): Boolean {
-        val result = RootShell.exec("[ -S $SOCKET_PATH ] && echo RUNNING || echo STOPPED")
-        return result.output.trim() == "RUNNING"
+        // 1. pidof（最快）
+        val pidof = RootShell.exec("pidof tailscaled")
+        if (pidof.output.trim().isNotEmpty()) {
+            return true
+        }
+
+        // 2. 读取 /proc/<pid>/comm 精确比对进程名（comm 是进程名，不含命令行参数）
+        val probe = RootShell.exec(
+            "for f in /proc/[0-9]*/comm; do " +
+                "c=\$(cat \$f 2>/dev/null); " +
+                "[ \"\$c\" = tailscaled ] && echo FOUND && break; " +
+                "done"
+        )
+        return probe.output.contains("FOUND")
     }
 
     /**
-     * 检查 tailscale 在线状态（检查 tailscale status --json 输出的 self.Online）
+     * tailscale 在线状态
      */
     fun isOnline(): Boolean {
         return try {
@@ -161,9 +249,8 @@ object DaemonManager {
             val json = org.json.JSONObject(result.output)
             json.optJSONObject("Self")?.optBoolean("Online", false) ?: false
         } catch (e: Exception) {
-            LogCollector.log("检查在线状态失败：${e.message}")
+            LogCollector.log("检查在线状态失败：${e.message}", "app")
             false
         }
     }
-
 }

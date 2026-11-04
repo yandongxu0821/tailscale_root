@@ -33,9 +33,9 @@ object RootShell {
             val stderr = StringBuilder()
 
             for (cmd in commands) {
-                os.writeBytes("$cmd\n")
+                os.write("$cmd\n".toByteArray(Charsets.UTF_8))
             }
-            os.writeBytes("exit\n")
+            os.write("exit\n".toByteArray(Charsets.UTF_8))
             os.flush()
 
             val outThread = Thread {
@@ -51,6 +51,58 @@ object RootShell {
                     lines.forEach {
                         stderr.appendLine(it)
                     }
+                }
+            }
+
+            outThread.start()
+            errThread.start()
+
+            val exitCode = process.waitFor()
+
+            outThread.join()
+            errThread.join()
+
+            CommandResult(
+                success = exitCode == 0,
+                output = stdout.toString().trim(),
+                error = stderr.toString().trim()
+            )
+        } catch (e: Exception) {
+            e.printStackTrace()
+            CommandResult(false, "", e.message ?: "Exception")
+        }
+    }
+
+    /**
+     * 执行多条 root 命令，并逐行回调 stdout（用于实时展示输出）
+     * @param commands: List<String>
+     * @param onLine: 每读取到一行 stdout 时回调（回调发生在读取线程）
+     */
+    fun execStreaming(commands: List<String>, onLine: (String) -> Unit): CommandResult {
+        return try {
+            val process = Runtime.getRuntime().exec("su")
+            val os = DataOutputStream(process.outputStream)
+            val stdout = StringBuilder()
+            val stderr = StringBuilder()
+
+            for (cmd in commands) {
+                os.write("$cmd\n".toByteArray(Charsets.UTF_8))
+            }
+            os.write("exit\n".toByteArray(Charsets.UTF_8))
+            os.flush()
+
+            val outThread = Thread {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach {
+                        stdout.appendLine(it)
+                        onLine(it)
+                    }
+                }
+            }
+
+            val errThread = Thread {
+                process.errorStream.bufferedReader().useLines { lines ->
+                    lines.forEach { stderr.appendLine(it) }
                 }
             }
 

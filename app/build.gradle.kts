@@ -11,13 +11,16 @@ android {
 
     defaultConfig {
         applicationId = "cn.sharinghub.headscale.tailscale_root"
-        minSdk = 21
+        minSdk = 17
         // noinspection ExpiredTargetSdkVersion
         targetSdk = 22
-        versionCode = 13
-        versionName = "1.2-beta5"
+        versionCode = 14
+        versionName = "2.0-beta1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // API 17 需要 Support Library 加载 Vector Drawable
+        vectorDrawables.useSupportLibrary = true
     }
 
     buildTypes {
@@ -67,13 +70,8 @@ kotlin {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
-    implementation(libs.material)
-    implementation(libs.androidx.constraintlayout)
-    implementation(libs.androidx.lifecycle.livedata.ktx)
-    implementation(libs.androidx.lifecycle.viewmodel.ktx)
+    implementation(libs.androidx.recyclerview)
     implementation(libs.androidx.navigation.fragment.ktx)
-    implementation(libs.androidx.navigation.ui.ktx)
-    implementation(libs.androidx.databinding.compiler)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

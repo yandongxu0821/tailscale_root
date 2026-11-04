@@ -3,21 +3,28 @@ package cn.sharinghub.headscale.tailscale_root.ui
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
-import android.widget.*
+import android.widget.ArrayAdapter
+import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.AppCompatAutoCompleteTextView
+import androidx.appcompat.widget.AppCompatButton
+import androidx.core.content.ContextCompat
 import cn.sharinghub.headscale.tailscale_root.R
-import cn.sharinghub.headscale.tailscale_root.core.TaildropManager
 import cn.sharinghub.headscale.tailscale_root.core.DaemonManager
+import cn.sharinghub.headscale.tailscale_root.core.TaildropManager
 import cn.sharinghub.headscale.tailscale_root.util.LogCollector
 import org.json.JSONObject
 
 class ShareReceiverActivity : AppCompatActivity() {
+
     private lateinit var textInfo: TextView
-    private lateinit var btnSend: Button
-    private lateinit var btnCancel: Button
-    private lateinit var spinnerPeers: Spinner
+    private lateinit var btnSend: AppCompatButton
+    private lateinit var btnCancel: AppCompatButton
+    private lateinit var peerInput: AppCompatAutoCompleteTextView
 
     private var sharedUris: List<Uri> = emptyList()
     private var peerMap: Map<String, String> = emptyMap()
@@ -27,35 +34,43 @@ class ShareReceiverActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_share_receiver)
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            window.statusBarColor = ContextCompat.getColor(this, R.color.status_bar_color)
+        }
+
         textInfo = findViewById(R.id.text_shared_content)
         btnSend = findViewById(R.id.btn_send)
         btnCancel = findViewById(R.id.btn_cancel)
-        spinnerPeers = findViewById(R.id.spinner_peers)
+        peerInput = findViewById(R.id.spinner_peers)
 
         handleIntent(intent)
         loadPeers()
 
-        spinnerPeers.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(
-                parent: AdapterView<*>, view: android.view.View?, position: Int, id: Long
-            ) {
-                val name = parent.getItemAtPosition(position) as String
-                selectedPeerDns = peerMap[name]
-            }
-
-            override fun onNothingSelected(parent: AdapterView<*>) {
-                selectedPeerDns = null
-            }
+        peerInput.threshold = 0
+        peerInput.setOnItemClickListener { _, _, position, _ ->
+            val name = peerInput.adapter?.getItem(position) as? String ?: return@setOnItemClickListener
+            selectedPeerDns = peerMap[name]
         }
 
         btnSend.setOnClickListener {
-            if (sharedUris.isNotEmpty() && selectedPeerDns != null) {
-                val success = TaildropManager.sendFilesToPeer(this, sharedUris, selectedPeerDns!!)
-                Toast.makeText(this, if (success) "发送成功" else "发送失败", Toast.LENGTH_SHORT).show()
+            val dns = selectedPeerDns
+            if (sharedUris.isNotEmpty() && dns != null) {
+                btnSend.isEnabled = false
+                btnSend.text = getString(R.string.share_sending)
+                Thread {
+                    val success = TaildropManager.sendFilesToPeer(this, sharedUris, dns)
+                    runOnUiThread {
+                        Toast.makeText(
+                            this,
+                            if (success) R.string.share_send_success else R.string.share_send_failed,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        finish()
+                    }
+                }.start()
             } else {
-                Toast.makeText(this, "未选择文件或目标设备", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, R.string.share_select_needed, Toast.LENGTH_SHORT).show()
             }
-            finish()
         }
 
         btnCancel.setOnClickListener {
@@ -73,16 +88,15 @@ class ShareReceiverActivity : AppCompatActivity() {
                 sharedUris = listOf(it)
             }
             val fileNames = sharedUris.map { getFileNameFromUri(it) ?: it.toString() }
-            textInfo.text = "即将分享的文件：\n\n" + fileNames.joinToString("\n")
+            textInfo.text = fileNames.joinToString("\n")
 
         } else if (Intent.ACTION_SEND_MULTIPLE == action && type != null) {
             sharedUris = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) ?: emptyList()
             val fileNames = sharedUris.map { getFileNameFromUri(it) ?: it.toString() }
-            textInfo.text = "即将分享的文件（共 ${sharedUris.size} 个）：\n\n" +
-                    fileNames.joinToString("\n")
+            textInfo.text = fileNames.joinToString("\n")
 
         } else {
-            textInfo.text = "不支持的分享类型"
+            textInfo.text = getString(R.string.share_unsupported)
             btnSend.isEnabled = false
         }
     }
@@ -102,6 +116,27 @@ class ShareReceiverActivity : AppCompatActivity() {
     }
 
     private fun loadPeers() {
+        Thread {
+            val peers = collectPeers()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (peers.isNotEmpty()) {
+                    peerMap = peers
+                    val adapter = ArrayAdapter(
+                        this,
+                        android.R.layout.simple_list_item_1,
+                        peers.keys.toList()
+                    )
+                    peerInput.setAdapter(adapter)
+                } else {
+                    Toast.makeText(this, R.string.share_no_peers, Toast.LENGTH_SHORT).show()
+                    btnSend.isEnabled = false
+                }
+            }
+        }.start()
+    }
+
+    private fun collectPeers(): Map<String, String> {
         val status = DaemonManager.getStatusJson()
         val peers = mutableMapOf<String, String>() // HostName -> DNSName
 
@@ -121,17 +156,7 @@ class ShareReceiverActivity : AppCompatActivity() {
             }
         } catch (e: Exception) {
             e.message?.let { LogCollector.log(it) }
-            e.printStackTrace()
         }
-
-        if (peers.isNotEmpty()) {
-            peerMap = peers
-            val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, peers.keys.toList())
-            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-            spinnerPeers.adapter = adapter
-        } else {
-            Toast.makeText(this, "未发现在线设备", Toast.LENGTH_SHORT).show()
-            btnSend.isEnabled = false
-        }
+        return peers
     }
 }

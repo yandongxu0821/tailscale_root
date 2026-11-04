@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 品牌色 -->
+    <color name="brand_primary">#FF8B95FF</color>
+    <color name="brand_on_primary">#FF0B1030</color>
+    <color name="brand_primary_container">#FF262C5A</color>
+    <color name="brand_on_primary_container">#FFDDE0FF</color>
+    <color name="brand_secondary">#FF3FD3C0</color>
+    <color name="brand_on_secondary">#FF05201D</color>
+
+    <!-- 按压态 -->
+    <color name="brand_primary_pressed">#FF6F7AF0</color>
+    <color name="brand_primary_container_pressed">#FF333A6E</color>
+    <color name="control_highlight">#33AAB4FF</color>
+
+    <!-- 界面基础色 -->
+    <color name="app_background">#FF0E1015</color>
+    <color name="app_surface">#FF171A21</color>
+    <color name="app_surface_variant">#FF21252F</color>
+    <color name="app_on_surface">#FFECEEF5</color>
+    <color name="app_on_surface_variant">#FFA4ACC0</color>
+    <color name="app_on_surface_muted">#FF8B8E96</color>
+    <color name="app_outline">#FF2B303D</color>
+
+    <!-- 首页大卡片渐变 -->
+    <color name="hero_gradient_start">#FF1D2450</color>
+    <color name="hero_gradient_end">#FF142A29</color>
+
+    <!-- 状态色 -->
+    <color name="state_online">#FF4ADE9B</color>
+    <color name="state_online_container">#FF133A2A</color>
+    <color name="state_offline">#FF93A0B5</color>
+    <color name="state_offline_container">#FF22262F</color>
+    <color name="state_error">#FFFF8A80</color>
+    <color name="state_error_container">#FF3B1E1C</color>
+
+    <!-- 代码 / 日志区域 -->
+    <color name="code_background">#FF12151C</color>
+
+    <!-- 系统栏 -->
+    <color name="status_bar_color">#FF0E1015</color>
+    <color name="navigation_bar_color">#FF0E1015</color>
+
+    <color name="transparent">#00000000</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

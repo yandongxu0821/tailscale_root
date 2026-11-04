@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 命名空间基类（避免 AAPT 因隐式父样式缺失而报错） -->
+    <style name="TextAppearance.TailscaleRoot" parent="" />
+    <style name="Widget.TailscaleRoot" parent="" />
+    <style name="Widget.TailscaleRoot.Button" parent="" />
+
+    <!-- 文字样式（显式尺寸 / 颜色，兼容 API 17） -->
+    <style name="TextAppearance.TailscaleRoot.ToolbarTitle">
+        <item name="android:textSize">18sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/app_on_surface</item>
+    </style>
+
+    <style name="TextAppearance.TailscaleRoot.ToolbarSubtitle">
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">@color/app_on_surface_variant</item>
+    </style>
+
+    <style name="TextAppearance.TailscaleRoot.SectionLabel">
+        <item name="android:textSize">11sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:textColor">@color/app_on_surface_variant</item>
+    </style>
+
+    <style name="TextAppearance.TailscaleRoot.NavLabel">
+        <item name="android:textSize">11sp</item>
+    </style>
+
+    <style name="TextAppearance.TailscaleRoot.HeroState">
+        <item name="android:textSize">22sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/app_on_surface</item>
+    </style>
+
+    <style name="TextAppearance.TailscaleRoot.HeroIp">
+        <item name="android:textSize">16sp</item>
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:textColor">@color/app_on_surface</item>
+    </style>
+
+    <style name="TextAppearance.TailscaleRoot.CardTitle">
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/app_on_surface</item>
+    </style>
+
+    <style name="TextAppearance.TailscaleRoot.RowTitle">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/app_on_surface</item>
+    </style>
+
+    <style name="TextAppearance.TailscaleRoot.RowSubtitle">
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">@color/app_on_surface_variant</item>
+    </style>
+
+    <!-- 设置行二级标题：比 RowSubtitle 更灰 -->
+    <style name="TextAppearance.TailscaleRoot.RowSubtitleGray">
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">@color/app_on_surface_muted</item>
+    </style>
+
+    <!-- 详情信息表：左侧标题（更淡），右侧内容（加大加粗） -->
+    <style name="TextAppearance.TailscaleRoot.TableLabel" parent="TextAppearance.TailscaleRoot.RowSubtitle">
+        <item name="android:alpha">0.75</item>
+    </style>
+
+    <style name="TextAppearance.TailscaleRoot.TableValue" parent="TextAppearance.TailscaleRoot.RowTitle">
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.TailscaleRoot.TableValueMono" parent="TextAppearance.TailscaleRoot.Mono">
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.TailscaleRoot.Mono">
+        <item name="android:textSize">12sp</item>
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:textColor">@color/app_on_surface</item>
+    </style>
+
+    <!-- 卡片容器：圆角描边背景 -->
+    <style name="Widget.TailscaleRoot.Card">
+        <item name="android:background">@drawable/bg_card</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+
+    <!-- 输入框 -->
+    <style name="Widget.TailscaleRoot.Input">
+        <item name="android:background">@drawable/bg_input</item>
+        <item name="android:minHeight">44dp</item>
+        <item name="android:padding">12dp</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/app_on_surface</item>
+        <item name="android:textColorHint">@color/app_on_surface_variant</item>
+    </style>
+
+    <!-- 主要按钮 -->
+    <style name="Widget.TailscaleRoot.Button.Primary">
+        <item name="android:background">@drawable/bg_button_primary</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">@color/brand_on_primary</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textAllCaps">false</item>
+    </style>
+
+    <!-- 描边按钮 -->
+    <style name="Widget.TailscaleRoot.Button.Outline">
+        <item name="android:background">@drawable/bg_button_outline</item>
+        <item name="android:minHeight">46dp</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">@color/brand_primary</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textAllCaps">false</item>
+    </style>
+
+    <!-- 色调按钮 -->
+    <style name="Widget.TailscaleRoot.Button.Tonal">
+        <item name="android:background">@drawable/bg_button_tonal</item>
+        <item name="android:minHeight">44dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">@color/brand_on_primary_container</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textAllCaps">false</item>
+    </style>
+
+    <!-- 文本按钮 -->
+    <style name="Widget.TailscaleRoot.Button.Text">
+        <item name="android:background">?attr/selectableItemBackground</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">@color/brand_primary</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textAllCaps">false</item>
+    </style>
+
+    <!-- 图标按钮 -->
+    <style name="Widget.TailscaleRoot.IconButton">
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+        <item name="android:minWidth">44dp</item>
+        <item name="android:minHeight">44dp</item>
+        <item name="android:padding">10dp</item>
+        <item name="android:scaleType">centerInside</item>
+    </style>
+</resources>

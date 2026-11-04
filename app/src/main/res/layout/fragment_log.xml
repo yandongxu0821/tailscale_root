@@ -1,61 +1,86 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout
-    xmlns:android="http://schemas.android.com/apk/res/android"
-    android:orientation="vertical"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:padding="16dp">
+    android:orientation="vertical"
+    android:paddingStart="16dp"
+    android:paddingTop="16dp"
+    android:paddingEnd="16dp"
+    android:paddingBottom="16dp">
 
     <LinearLayout
-        android:orientation="horizontal"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="end">
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
         <TextView
             android:id="@+id/tag_select"
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:background="@drawable/bg_chip"
             android:clickable="true"
             android:focusable="true"
-            android:text="@string/text_logGeneral"
-            android:textColor="#2196F3"
-            android:textSize="16sp" />
+            android:paddingStart="12dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="8dp"
+            android:text="@string/log_app"
+            android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
 
-        <Button
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <ImageButton
             android:id="@+id/btn_refresh"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/text_btnRefresh" />
+            style="@style/Widget.TailscaleRoot.IconButton"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:contentDescription="@string/action_refresh"
+            app:srcCompat="@drawable/ic_refresh"
+            app:tint="@color/app_on_surface_variant" />
 
-        <Button
+        <ImageButton
             android:id="@+id/btn_clear"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/text_btnFlushLog"
-            android:layout_marginStart="12dp" />
+            style="@style/Widget.TailscaleRoot.IconButton"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="4dp"
+            android:contentDescription="@string/action_clear"
+            app:srcCompat="@drawable/ic_delete"
+            app:tint="@color/app_on_surface_variant" />
 
     </LinearLayout>
 
-    <ScrollView
-        android:id="@+id/log_scroll"
+    <LinearLayout
+        style="@style/Widget.TailscaleRoot.Card"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="12dp"
-        android:layout_weight="1"
-        android:background="#EEEEEE"
-        android:layout_marginBottom="?attr/actionBarSize">
+        android:layout_marginTop="8dp"
+        android:layout_weight="1">
 
-        <TextView
-            android:id="@+id/text_log"
+        <ScrollView
+            android:id="@+id/log_scroll"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:padding="12dp"
-            android:paddingBottom="?attr/actionBarSize"
-            android:text="@string/text_logHint"
-            android:textAppearance="?android:attr/textAppearanceSmall"
-            android:textIsSelectable="true" />
-    </ScrollView>
+            android:layout_height="match_parent"
+            android:fillViewport="true"
+            android:overScrollMode="never"
+            android:scrollbars="vertical">
+
+            <TextView
+                android:id="@+id/text_log"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:padding="16dp"
+                android:text="@string/log_empty"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.Mono"
+                android:textIsSelectable="true" />
+
+        </ScrollView>
+
+    </LinearLayout>
 
 </LinearLayout>

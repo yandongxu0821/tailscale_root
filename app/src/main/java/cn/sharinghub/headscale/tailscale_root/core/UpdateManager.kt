@@ -138,6 +138,9 @@ object UpdateManager {
             val local = getLocalVersion()
             LogCollector.log("远端版本=$remote 本地版本=$local")
 
+            // 兼容升级前安装的旧版本：确保 CLI 入口脚本存在
+            BinaryInstaller.installCliWrapper(context)
+
             if (local != null && local.startsWith(remote)) {
                 outcome = Result(true, "已是最新版本")
                 return outcome
@@ -159,7 +162,7 @@ object UpdateManager {
                 return outcome
             }
 
-            val startOk = DaemonManager.startDaemon()
+            val startOk = DaemonManager.startDaemon(context)
             if (!startOk) {
                 outcome = Result(false, "重启 tailscaled 失败")
                 return outcome
@@ -177,7 +180,7 @@ object UpdateManager {
                 val running = DaemonManager.isRunning()
                 if (!running) {
                     LogCollector.log("更新流程结束，守护进程未运行，尝试启动...")
-                    val started = DaemonManager.startDaemon()
+                    val started = DaemonManager.startDaemon(context)
                     LogCollector.log("尝试启动守护进程结果: $started")
                 } else {
                     LogCollector.log("更新流程结束，守护进程已在运行")

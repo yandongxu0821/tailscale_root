@@ -1,50 +1,86 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="@color/app_background"
+    android:clipToPadding="false"
+    android:fillViewport="true"
+    android:overScrollMode="never">
 
-    <ScrollView
-        android:id="@+id/scrollView"
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:padding="24dp">
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
 
-        <LinearLayout
-            android:orientation="vertical"
+        <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_horizontal">
+            android:text="@string/share_title"
+            android:textAppearance="@style/TextAppearance.TailscaleRoot.HeroState" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/share_subtitle"
+            android:textAppearance="@style/TextAppearance.TailscaleRoot.RowSubtitle" />
+
+        <LinearLayout
+            style="@style/Widget.TailscaleRoot.Card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:paddingStart="16dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/share_files"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.SectionLabel" />
 
             <TextView
                 android:id="@+id/text_shared_content"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="接收分享中..."
-                android:textSize="16sp"
-                android:padding="8dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_code"
+                android:padding="12dp"
+                android:text="@string/loading"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.Mono"
                 android:textIsSelectable="true" />
 
-            <Spinner
-                android:id="@+id/spinner_peers"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginTop="12dp" />
-
-            <Button
-                android:id="@+id/btn_send"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="发送到 Taildrop"
-                android:layout_marginTop="16dp" />
-
-            <Button
-                android:id="@+id/btn_cancel"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="取消"
-                android:layout_marginTop="8dp" />
-
         </LinearLayout>
-    </ScrollView>
 
-</androidx.constraintlayout.widget.ConstraintLayout>
+        <androidx.appcompat.widget.AppCompatAutoCompleteTextView
+            android:id="@+id/spinner_peers"
+            style="@style/Widget.TailscaleRoot.Input"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:hint="@string/share_peer"
+            android:inputType="none" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btn_send"
+            style="@style/Widget.TailscaleRoot.Button.Primary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="@string/share_send" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btn_cancel"
+            style="@style/Widget.TailscaleRoot.Button.Text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/share_cancel" />
+
+    </LinearLayout>
+
+</androidx.core.widget.NestedScrollView>

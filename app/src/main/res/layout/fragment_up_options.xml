@@ -1,144 +1,286 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView
-    xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
-    android:id="@+id/up_options_scroll"
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    tools:context=".ui.UpOptionsFragment"
-    android:layout_marginBottom="?attr/actionBarSize">
+    android:clipToPadding="false"
+    android:fillViewport="true"
+    android:overScrollMode="never"
+    android:paddingStart="16dp"
+    android:paddingTop="16dp"
+    android:paddingEnd="16dp"
+    android:paddingBottom="24dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="16dp">
+        android:orientation="vertical">
 
-<!--        &lt;!&ndash; 返回按钮 &ndash;&gt;-->
-<!--        <Button-->
-<!--            android:id="@+id/btn_back_control"-->
-<!--            android:layout_width="wrap_content"-->
-<!--            android:layout_height="wrap_content"-->
-<!--            android:text="@string/button_return" />-->
-
-        <!-- 分组：认证与登录 -->
+        <!-- 认证与登录 -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
             android:text="@string/text_auth"
-            android:textStyle="bold"
-            android:textSize="16sp"
-            android:paddingTop="16dp" />
+            android:textAppearance="@style/TextAppearance.TailscaleRoot.SectionLabel" />
 
-        <EditText
-            android:id="@+id/edit_login_server"
+        <LinearLayout
+            style="@style/Widget.TailscaleRoot.Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="@string/login_server"
-            android:importantForAutofill="no"
-            android:inputType="textUri" />
+            android:layout_marginTop="8dp"
+            android:padding="16dp">
 
-        <EditText
-            android:id="@+id/edit_auth_key"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="@string/auth_key"
-            android:importantForAutofill="no"
-            android:inputType="textPassword" />
+            <androidx.appcompat.widget.AppCompatEditText
+                android:id="@+id/edit_login_server"
+                style="@style/Widget.TailscaleRoot.Input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="@string/login_server"
+                android:inputType="textUri"
+                android:maxLines="1" />
 
-        <CheckBox
-            android:id="@+id/check_force_reauth"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/force_reauth" />
+            <androidx.appcompat.widget.AppCompatEditText
+                android:id="@+id/edit_auth_key"
+                style="@style/Widget.TailscaleRoot.Input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:hint="@string/auth_key"
+                android:inputType="textPassword"
+                android:maxLines="1" />
 
-        <!-- 分组：连接配置 -->
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/check_force_reauth"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="4dp"
+                android:text="@string/force_reauth"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
+
+        </LinearLayout>
+
+        <!-- 连接配置 -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:layout_marginStart="4dp"
             android:text="@string/text_connection"
-            android:textStyle="bold"
-            android:textSize="16sp"
-            android:paddingTop="16dp" />
+            android:textAppearance="@style/TextAppearance.TailscaleRoot.SectionLabel" />
 
-        <CheckBox android:id="@+id/check_accept_dns" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/dns_accept_dns" />
-        <CheckBox android:id="@+id/check_accept_routes" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/accept_routes" />
-        <CheckBox android:id="@+id/check_accept_risk" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/accept_risk" />
-
-        <EditText
-            android:id="@+id/edit_hostname"
+        <LinearLayout
+            style="@style/Widget.TailscaleRoot.Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="@string/hostname"
-            android:importantForAutofill="no"
-            android:inputType="text" />
+            android:layout_marginTop="8dp"
+            android:padding="16dp">
 
-        <!-- 分组：出口节点和路由发布 -->
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/check_accept_dns"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingBottom="4dp"
+                android:text="@string/dns_accept_dns"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/check_accept_routes"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="8dp"
+                android:paddingBottom="4dp"
+                android:text="@string/accept_routes"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/check_accept_risk"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:text="@string/accept_risk"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
+
+            <androidx.appcompat.widget.AppCompatEditText
+                android:id="@+id/edit_hostname"
+                style="@style/Widget.TailscaleRoot.Input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:hint="@string/hostname"
+                android:inputType="text"
+                android:maxLines="1" />
+
+        </LinearLayout>
+
+        <!-- 路由与出口节点 -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:layout_marginStart="4dp"
             android:text="@string/text_routes"
-            android:textStyle="bold"
-            android:textSize="16sp"
-            android:paddingTop="16dp" />
+            android:textAppearance="@style/TextAppearance.TailscaleRoot.SectionLabel" />
 
-        <CheckBox android:id="@+id/check_advertise_connector" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/advertise_connector" />
-        <CheckBox android:id="@+id/check_advertise_exit_node" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/advertise_exit_node" />
-
-        <EditText
-            android:id="@+id/edit_exit_node"
+        <LinearLayout
+            style="@style/Widget.TailscaleRoot.Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="@string/exit_node"
-            android:importantForAutofill="no"
-            android:inputType="text" />
+            android:layout_marginTop="8dp"
+            android:padding="16dp">
 
-        <CheckBox android:id="@+id/check_exit_node_lan" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/exit_node_allow_lan_access" />
-        <EditText
-            android:id="@+id/edit_advertise_routes"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="@string/advertise_routes"
-            android:importantForAutofill="no"
-            android:inputType="text" />
-        <EditText
-            android:id="@+id/edit_advertise_tags"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="@string/advertise_tags"
-            android:importantForAutofill="no"
-            android:inputType="text" />
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/check_advertise_connector"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingBottom="4dp"
+                android:text="@string/advertise_connector"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
 
-        <!-- 分组：高级选项 -->
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/check_advertise_exit_node"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:text="@string/advertise_exit_node"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
+
+            <androidx.appcompat.widget.AppCompatEditText
+                android:id="@+id/edit_exit_node"
+                style="@style/Widget.TailscaleRoot.Input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="@string/exit_node"
+                android:inputType="text"
+                android:maxLines="1" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/check_exit_node_lan"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:text="@string/exit_node_allow_lan_access"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
+
+            <androidx.appcompat.widget.AppCompatEditText
+                android:id="@+id/edit_advertise_routes"
+                style="@style/Widget.TailscaleRoot.Input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:hint="@string/advertise_routes"
+                android:inputType="text"
+                android:maxLines="1" />
+
+            <androidx.appcompat.widget.AppCompatEditText
+                android:id="@+id/edit_advertise_tags"
+                style="@style/Widget.TailscaleRoot.Input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:hint="@string/advertise_tags"
+                android:inputType="text"
+                android:maxLines="1" />
+
+        </LinearLayout>
+
+        <!-- 高级与调试 -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:layout_marginStart="4dp"
             android:text="@string/text_advanced"
-            android:textStyle="bold"
-            android:textSize="16sp"
-            android:paddingTop="16dp" />
+            android:textAppearance="@style/TextAppearance.TailscaleRoot.SectionLabel" />
 
-        <CheckBox android:id="@+id/check_json" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/json_json" />
-        <CheckBox android:id="@+id/check_qr" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/qr" />
-        <CheckBox android:id="@+id/check_reset" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/reset" />
-        <CheckBox android:id="@+id/check_shields_up" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/shields_up" />
-        <CheckBox android:id="@+id/check_ssh" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/ssh_ssh" />
-
-        <EditText
-            android:id="@+id/edit_timeout"
+        <LinearLayout
+            style="@style/Widget.TailscaleRoot.Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="@string/timeout"
-            android:importantForAutofill="no"
-            android:inputType="text" />
+            android:layout_marginTop="8dp"
+            android:padding="16dp">
 
-        <!-- 执行按钮 -->
-        <Button
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/check_json"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingBottom="4dp"
+                android:text="@string/json_json"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/check_qr"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="8dp"
+                android:paddingBottom="4dp"
+                android:text="@string/qr"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/check_reset"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="8dp"
+                android:paddingBottom="4dp"
+                android:text="@string/reset"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/check_shields_up"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="8dp"
+                android:paddingBottom="4dp"
+                android:text="@string/shields_up"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/check_ssh"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:text="@string/ssh_ssh"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
+
+            <androidx.appcompat.widget.AppCompatEditText
+                android:id="@+id/edit_timeout"
+                style="@style/Widget.TailscaleRoot.Input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:hint="@string/timeout"
+                android:inputType="text"
+                android:maxLines="1" />
+
+        </LinearLayout>
+
+        <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btn_execute_up"
+            style="@style/Widget.TailscaleRoot.Button.Primary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/text_execute"
-            android:layout_marginTop="16dp" />
+            android:layout_marginTop="20dp"
+            android:text="@string/text_execute" />
+
+        <TextView
+            android:id="@+id/text_up_result"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_code"
+            android:minHeight="64dp"
+            android:padding="12dp"
+            android:text="@string/up_result_hint"
+            android:textAppearance="@style/TextAppearance.TailscaleRoot.Mono"
+            android:textIsSelectable="true" />
 
     </LinearLayout>
-</ScrollView>
+
+</androidx.core.widget.NestedScrollView>

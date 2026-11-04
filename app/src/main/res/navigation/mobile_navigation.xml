@@ -3,37 +3,19 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/mobile_navigation"
-    app:startDestination="@+id/navigation_status">
-
-<!--    <fragment-->
-<!--        android:id="@+id/navigation_home"-->
-<!--        android:name="cn.sharinghub.headscale.tailscale_root.ui.home.HomeFragment"-->
-<!--        android:label="@string/title_home"-->
-<!--        tools:layout="@layout/fragment_home" />-->
-
-<!--    <fragment-->
-<!--        android:id="@+id/navigation_dashboard"-->
-<!--        android:name="cn.sharinghub.headscale.tailscale_root.ui.dashboard.DashboardFragment"-->
-<!--        android:label="@string/title_dashboard"-->
-<!--        tools:layout="@layout/fragment_dashboard" />-->
-
-<!--    <fragment-->
-<!--        android:id="@+id/navigation_notifications"-->
-<!--        android:name="cn.sharinghub.headscale.tailscale_root.ui.notifications.NotificationsFragment"-->
-<!--        android:label="@string/title_notifications"-->
-<!--        tools:layout="@layout/fragment_notifications" />-->
+    app:startDestination="@id/navigation_status">
 
     <fragment
         android:id="@+id/navigation_status"
-        android:name="cn.sharinghub.headscale.tailscale_root.ui.StatusFragment"
-        android:label="@string/title_status"
-        tools:layout="@layout/fragment_status" />
+        android:name="cn.sharinghub.headscale.tailscale_root.ui.HomeFragment"
+        android:label="@string/title_home"
+        tools:layout="@layout/fragment_home" />
 
     <fragment
         android:id="@+id/navigation_control"
-        android:name="cn.sharinghub.headscale.tailscale_root.ui.ControlFragment"
-        android:label="@string/title_control"
-        tools:layout="@layout/fragment_control" />
+        android:name="cn.sharinghub.headscale.tailscale_root.ui.NetworkFragment"
+        android:label="@string/title_network"
+        tools:layout="@layout/fragment_network" />
 
     <fragment
         android:id="@+id/navigation_log"
@@ -42,15 +24,43 @@
         tools:layout="@layout/fragment_log" />
 
     <fragment
+        android:id="@+id/navigation_settings"
+        android:name="cn.sharinghub.headscale.tailscale_root.ui.SettingsFragment"
+        android:label="@string/title_settings"
+        tools:layout="@layout/fragment_settings" />
+
+    <fragment
         android:id="@+id/navigation_up_options"
         android:name="cn.sharinghub.headscale.tailscale_root.ui.UpOptionsFragment"
         android:label="@string/up_options"
         tools:layout="@layout/fragment_up_options" />
 
     <fragment
-        android:id="@+id/navigation_net_options"
-        android:name="cn.sharinghub.headscale.tailscale_root.ui.NetOptionsFragment"
-        android:label="@string/net_options"
-        tools:layout="@layout/fragment_up_options" />
+        android:id="@+id/navigation_wifi_priority"
+        android:name="cn.sharinghub.headscale.tailscale_root.ui.WifiPriorityFragment"
+        android:label="@string/wifi_priority_title"
+        tools:layout="@layout/fragment_wifi_priority" />
+
+    <fragment
+        android:id="@+id/navigation_device_detail"
+        android:name="cn.sharinghub.headscale.tailscale_root.ui.DeviceDetailFragment"
+        android:label="@string/title_device_detail"
+        tools:layout="@layout/fragment_device_detail">
+        <argument
+            android:name="peer_name"
+            app:argType="string" />
+        <argument
+            android:name="peer_ip"
+            app:argType="string" />
+        <argument
+            android:name="peer_os"
+            app:argType="string" />
+        <argument
+            android:name="peer_online"
+            app:argType="boolean" />
+        <argument
+            android:name="peer_exit_node"
+            app:argType="boolean" />
+    </fragment>
 
 </navigation>

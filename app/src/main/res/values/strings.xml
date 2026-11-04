@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">关于 Tailscale Root</string>
+    <string name="app_name">Tailscale Root</string>
 
     <!-- 底部导航 -->
     <string name="title_home">首页</string>
@@ -148,6 +148,7 @@
     <string name="wifi_priority_signal">信号 %1$d dBm</string>
     <string name="section_app">应用</string>
     <string name="app_info">应用信息</string>
+    <string name="app_name_about">关于 Tailscale Root</string>
     <string name="app_version_format">应用版本: %1$s (%2$d)</string>
     <string name="dark_mode">深色模式</string>
     <string name="dark_mode_desc">开启后整个应用使用深色配色</string>

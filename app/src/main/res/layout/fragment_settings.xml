@@ -630,7 +630,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/app_name"
+                        android:text="@string/app_name_about"
                         android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
 
                     <TextView

@@ -52,6 +52,13 @@ object GatewayManager {
     }
 
     private fun configureIpv4(gatewayIpv4: String, force: Boolean): Boolean {
+        // 保护：DHCP 还没拿到有效网关时（0.0.0.0 / 空），绝不能动现有路由，
+        // 否则会先把默认路由删掉、再加失败 —— 直接把网络搞断。
+        if (gatewayIpv4.isBlank() || gatewayIpv4 == "0.0.0.0") {
+            LogCollector.log("⚠ IPv4 网关无效($gatewayIpv4)，跳过路由配置")
+            return false
+        }
+
         val routeCheck = RootShell.exec("ip route show")
         val current = routeCheck.output.lines().filter { it.startsWith("default") }
 
@@ -62,12 +69,9 @@ object GatewayManager {
             return true
         }
 
-        val cmds = mutableListOf<String>()
-        current.forEach { cmds.add("ip route delete default") }
-        cmds.add("ip route add default via $gatewayIpv4 dev $EXPECTED_INTERFACE")
-
-        val res = RootShell.exec(cmds)
-        if (res.success) LogCollector.log("IPv4 默认路由${if (current.isEmpty()) "添加" else "替换"}成功")
+        // 用 replace 原子替换（不存在则新增），避免 delete+add 之间的断网窗口
+        val res = RootShell.exec("ip route replace default via $gatewayIpv4 dev $EXPECTED_INTERFACE")
+        if (res.success) LogCollector.log("IPv4 默认路由已设置: via $gatewayIpv4 dev $EXPECTED_INTERFACE（replace）")
         else LogCollector.log("IPv4 默认路由配置失败: ${res.output.ifBlank { res.error }}")
         return res.success
     }
@@ -98,8 +102,8 @@ object GatewayManager {
         }
 
         val cmds = mutableListOf<String>()
-        current.forEach { cmds.add("ip -6 route delete default") }
-        cmds.add("ip -6 route add default via $gwV6 dev $EXPECTED_INTERFACE")
+        // 同样用 replace 原子设置，避免断网窗口
+        cmds.add("ip -6 route replace default via $gwV6 dev $EXPECTED_INTERFACE")
 
         val res = RootShell.exec(cmds)
         if (res.success) LogCollector.log("IPv6 默认路由${if (current.isEmpty()) "添加" else "替换"}成功")

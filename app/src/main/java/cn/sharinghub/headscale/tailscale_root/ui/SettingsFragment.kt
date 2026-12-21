@@ -33,6 +33,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     // 开机自启
     private lateinit var switchAutoStartDaemon: SwitchCompat
     private lateinit var switchAutoConfigGateway: SwitchCompat
+    private lateinit var switchLogAutoClean: SwitchCompat
 
     // 应用
     private lateinit var textAppVersion: TextView
@@ -54,6 +55,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         switchIpv6 = view.findViewById(R.id.switch_ipv6)
         switchAutoStartDaemon = view.findViewById(R.id.switch_auto_start_daemon)
         switchAutoConfigGateway = view.findViewById(R.id.switch_auto_config_gateway)
+        switchLogAutoClean = view.findViewById(R.id.switch_log_auto_clean)
         textAppVersion = view.findViewById(R.id.text_app_version)
         switchDarkMode = view.findViewById(R.id.switch_dark_mode)
         switchAutoDarkMode = view.findViewById(R.id.switch_auto_dark_mode)
@@ -169,6 +171,17 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             LogCollector.log("开机自启网关 ${if (isChecked) "开启" else "关闭"}", "app")
         }
 
+        // 日志自动清理
+        switchLogAutoClean.setOnCheckedChangeListener { _, isChecked ->
+            PreferenceManager.getDefaultSharedPreferences(requireContext())
+                .edit { putBoolean(LogCollector.PREF_AUTO_CLEAN, isChecked) }
+            LogCollector.log("日志自动清理 ${if (isChecked) "开启" else "关闭"}", "app")
+            if (isChecked) {
+                // 立即执行一次，把已超限的文件收回来
+                Thread { runCatching { LogCollector.autoCleanIfNeeded() } }.start()
+            }
+        }
+
         // 手动深色模式（自动模式关闭时生效）
         switchDarkMode.setOnCheckedChangeListener { _, isChecked ->
             if (syncingDarkSwitch) return@setOnCheckedChangeListener
@@ -222,6 +235,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
 
         switchAutoStartDaemon.isChecked = prefs.getBoolean("auto_start_daemon", false)
         switchAutoConfigGateway.isChecked = prefs.getBoolean("auto_config_gateway", false)
+        switchLogAutoClean.isChecked = prefs.getBoolean(LogCollector.PREF_AUTO_CLEAN, true)
         updateProxyFieldVisibility()
 
         // 深色模式

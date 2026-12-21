@@ -72,8 +72,11 @@ object DaemonManager {
                 tailscaleCmd
             }
 
-            // 日志文件路径
-            val logPath = LogCollector.LOG_PATH
+            // 日志文件路径（daemon 独立文件；UI 读取时与应用日志按时间合并）
+            val logPath = LogCollector.DAEMON_LOG_PATH
+
+            // 用户要求：每次启动 tailscaled 之前清空旧的 daemon 日志
+            LogCollector.clearDaemonLog()
 
             // shell 重定向：tailscaled 的 stdout+stderr 全部追加到日志文件
             val finalCmd = "$fullCmd >> $logPath 2>&1 &"
@@ -214,26 +217,24 @@ object DaemonManager {
     /**
      * tailscaled 是否已运行。
      *
-     * 仅以进程是否存在为准，不使用 socket 判断：
-     *   - 进程崩溃后 socket 可能残留，仅看 socket 会误报"运行中"
-     *   - 进程刚启动时 socket 尚未创建，仅看 socket 会误报"未运行"
+     * 合并成单次 shell：pidof 快但某些机型没有，fallback 扫描 /proc/<pid>/comm。
+     *
+     * 绝对不能在这条命令里用 `exit`：它在 PersistentSu 的长驻 shell 中执行，
+     * `exit` 会直接杀掉长驻 shell，导致拿不到 marker、命令超时返回失败
+     * （表现为"守护进程明明在跑却显示未运行"）。
+     * 用 break 跳出循环即可。
      *
      * 注意：不能用 `ps | grep tailscaled` 判断——执行该命令的 shell 命令行里本身就含
      * "tailscaled" 字样，grep 会匹配到自身，导致永远返回"运行中"。
      */
     fun isRunning(): Boolean {
-        // 1. pidof（最快）
-        val pidof = RootShell.exec("pidof tailscaled")
-        if (pidof.output.trim().isNotEmpty()) {
-            return true
-        }
-
-        // 2. 读取 /proc/<pid>/comm 精确比对进程名（comm 是进程名，不含命令行参数）
         val probe = RootShell.exec(
-            "for f in /proc/[0-9]*/comm; do " +
+            // 先试 pidof（最快），再扫 /proc/<pid>/comm 精确比对
+            "pidof tailscaled 2>/dev/null | grep -q . && echo FOUND || " +
+                "{ for f in /proc/[0-9]*/comm; do " +
                 "c=\$(cat \$f 2>/dev/null); " +
                 "[ \"\$c\" = tailscaled ] && echo FOUND && break; " +
-                "done"
+                "done; }"
         )
         return probe.output.contains("FOUND")
     }

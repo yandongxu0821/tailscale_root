@@ -1,13 +1,9 @@
 package cn.sharinghub.headscale.tailscale_root.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.os.Bundle
 import android.preference.PreferenceManager
 import android.view.View
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.edit
 import androidx.fragment.app.Fragment
@@ -38,8 +34,6 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         textUseProxyDesc = view.findViewById(R.id.text_use_proxy_desc)
         textVersion = view.findViewById(R.id.text_version)
         textResult = view.findViewById(R.id.text_result)
-
-        view.findViewById<TextView>(R.id.text_cli_path).text = BinaryInstaller.getCliPath()
 
         val prefs = PreferenceManager.getDefaultSharedPreferences(requireContext())
         switchProxy.isChecked = prefs.getBoolean("use_proxy", false)
@@ -156,13 +150,6 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                 val result = DaemonManager.recvFileFromTaildrop()
                 result.success to result.output.ifBlank { result.error }
             }
-        }
-
-        view.findViewById<View>(R.id.btn_copy_cli).setOnClickListener {
-            val clipboard = requireContext()
-                .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("tailscale", BinaryInstaller.getCliPath()))
-            Toast.makeText(requireContext(), R.string.cli_copied, Toast.LENGTH_SHORT).show()
         }
     }
 

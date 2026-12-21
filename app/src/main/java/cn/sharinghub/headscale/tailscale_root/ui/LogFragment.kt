@@ -9,7 +9,18 @@ import android.widget.TextView
 import androidx.fragment.app.Fragment
 import cn.sharinghub.headscale.tailscale_root.R
 import cn.sharinghub.headscale.tailscale_root.util.LogCollector
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
+/**
+ * 日志页。
+ *
+ * 性能要点（旧实现会卡死 UI）：
+ *  - 所有读取都在后台线程完成（executor），主线程只做一次 setText；
+ *  - 只 tail 文件尾部 800 行，而不是每秒 cat 整个文件；
+ *  - 同一时刻最多一个刷新任务在跑，避免 su 通道被轮询刷屏；
+ *  - 轮询间隔 2s，离开页面立即停止。
+ */
 class LogFragment : Fragment(R.layout.fragment_log) {
 
     private lateinit var logText: TextView
@@ -25,7 +36,8 @@ class LogFragment : Fragment(R.layout.fragment_log) {
      */
     private var currentTag = "app"
     private val handler = Handler(Looper.getMainLooper())
-    private val pollIntervalMs = 1000L
+    private val refreshing = AtomicBoolean(false)
+    private val pollIntervalMs = 2000L
 
     /**
      * 是否跟随到底部。
@@ -50,7 +62,11 @@ class LogFragment : Fragment(R.layout.fragment_log) {
         tagSelect = view.findViewById(R.id.tag_select)
         logScroll = view.findViewById(R.id.log_scroll)
 
-        LogCollector.ensureReady()
+        // 目录准备 + 自动清理都走后台，避免主线程 root 调用
+        ioExecutor.execute {
+            LogCollector.ensureReady()
+            runCatching { LogCollector.autoCleanIfNeeded() }
+        }
 
         // 监听滚动：用户自己拉上去看历史时关闭 autoFollow，滚回底部时恢复
         logScroll.viewTreeObserver.addOnScrollChangedListener {
@@ -60,9 +76,13 @@ class LogFragment : Fragment(R.layout.fragment_log) {
 
         refreshButton.setOnClickListener { refreshLogs() }
         clearButton.setOnClickListener {
-            LogCollector.clear()
             autoFollow = true
-            refreshLogs()
+            ioExecutor.execute {
+                LogCollector.clear()
+                activity?.runOnUiThread {
+                    if (isAdded) refreshLogs()
+                }
+            }
         }
         tagSelect.setOnClickListener {
             cycleTag()
@@ -76,8 +96,6 @@ class LogFragment : Fragment(R.layout.fragment_log) {
 
     /**
      * 判断 ScrollView 是否在底部附近（距离底部 < 一屏高度）。
-     * 用户停在底部时 autoFollow 保持 true；手动往上翻一点后就变 false，
-     * 不会被每秒的轮询强制拉到底。
      */
     private fun isNearBottom(sv: ScrollView): Boolean {
         val childHeight = sv.getChildAt(0).height
@@ -99,6 +117,11 @@ class LogFragment : Fragment(R.layout.fragment_log) {
         handler.removeCallbacks(pollRunnable)
     }
 
+    override fun onDestroyView() {
+        handler.removeCallbacks(pollRunnable)
+        super.onDestroyView()
+    }
+
     private fun cycleTag() {
         currentTag = when (currentTag) {
             "all" -> "app"
@@ -117,34 +140,54 @@ class LogFragment : Fragment(R.layout.fragment_log) {
         tagSelect.text = label
     }
 
+    /**
+     * 后台读取日志尾部，主线程仅更新一次文本。
+     * 重叠调用直接丢弃，保证 su 通道不会被轮询压满。
+     */
     private fun refreshLogs() {
-        val raw = LogCollector.readAll()
+        if (!isAdded) return
+        if (!refreshing.compareAndSet(false, true)) return
 
-        val filtered = when (currentTag) {
-            "app" -> {
-                raw.lineSequence()
-                    .filter { it.contains("][app] ") }
-                    .joinToString("\n")
+        val tag = currentTag
+        val emptyText = getString(R.string.log_empty)
+
+        ioExecutor.execute {
+            val display = try {
+                LogCollector.readTail(800, tag).ifBlank { emptyText }
+            } catch (_: Throwable) {
+                emptyText
             }
-            "daemon" -> {
-                val prefix = Regex("""^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\]\[.+\] """)
-                raw.lineSequence()
-                    .filter { prefix.find(it) == null && it.isNotBlank() }
-                    .joinToString("\n")
+
+            val act = activity
+            if (act == null) {
+                refreshing.set(false)
+                return@execute
             }
-            else -> raw
+            act.runOnUiThread {
+                refreshing.set(false)
+                if (!isAdded || !::logText.isInitialized) return@runOnUiThread
+                // 文本没变就跳过，避免无谓的 TextView 重排 → ScrollView 跳动
+                if (logText.text?.toString() == display) return@runOnUiThread
+
+                logText.text = display
+                if (autoFollow) {
+                    logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+                }
+            }
         }
+    }
 
-        val display = filtered.ifBlank { getString(R.string.log_empty) }
-
-        // 文本没变就跳过，避免无谓的 TextView 重排 → ScrollView 跳动
-        if (logText.text?.toString() == display) return
-
-        logText.text = display
-
-        // 只有用户没在翻历史时才自动跟到底
-        if (autoFollow) {
-            logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+    companion object {
+        /**
+         * App 级共享后台线程，**永不 shutdown**。
+         *
+         * 之前每个 LogFragment 自建线程并在 onDestroy 里 shutdownNow()，
+         * 会把正在 await() 的 root 命令线程 interrupt，
+         * InterruptedException 冒到 ThreadPoolExecutor 变成 java.lang.Error，
+         * 直接杀死进程 —— 这就是"随机崩溃"的来源之一。
+         */
+        private val ioExecutor = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "LogFragment-io").apply { isDaemon = true }
         }
     }
 }

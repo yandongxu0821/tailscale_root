@@ -138,9 +138,6 @@ object UpdateManager {
             val local = getLocalVersion()
             LogCollector.log("远端版本=$remote 本地版本=$local")
 
-            // 兼容升级前安装的旧版本：确保 CLI 入口脚本存在
-            BinaryInstaller.installCliWrapper(context)
-
             if (local != null && local.startsWith(remote)) {
                 outcome = Result(true, "已是最新版本")
                 return outcome

@@ -63,6 +63,20 @@
             android:permission="android.permission.RECEIVE_BOOT_COMPLETED"
             android:theme="@android:style/Theme.NoDisplay" />
 
+        <!-- 快速启动入口：am 拉起后自动完成「安装二进制→启守护进程→tailscale up」。
+             不设权限，便于 adb shell / root / 自动化应用直接调用。 -->
+        <activity
+            android:name=".core.QuickStartActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="cn.sharinghub.headscale.tailscale_root.action.QUICK_START" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <receiver
             android:name=".core.WifiChangeReceiver"
             android:exported="false">
@@ -87,6 +101,11 @@
 
         <service
             android:name=".core.BootService"
+            android:enabled="true"
+            android:exported="false" />
+
+        <service
+            android:name=".core.QuickStartService"
             android:enabled="true"
             android:exported="false" />
 

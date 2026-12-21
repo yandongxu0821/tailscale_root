@@ -4,7 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import cn.sharinghub.headscale.tailscale_root.util.LogCollector
+import android.util.Log
 
 /**
  * 开机自启入口。
@@ -15,6 +15,11 @@ import cn.sharinghub.headscale.tailscale_root.util.LogCollector
  * 处理两个 action：
  *   - ACTION_BOOT_COMPLETED         （普通开机完成）
  *   - ACTION_LOCKED_BOOT_COMPLETED  （direct boot 阶段，部分机型只发这个）
+ *
+ * 注意：本 onReceive 内**禁止执行任何 su 命令**。
+ * 原因：Flyme / MIUI 等定制 ROM 给广播接收器的 deadline 很严（几百 ms），
+ * 同步 su 会阻塞 BroadcastQueue 导致进程被杀（文档 §问题 1）。
+ * 以前的 LogCollector.log() 内部也会触发 su，已改成 Log.d。
  */
 class BootReceiver : BroadcastReceiver() {
 
@@ -24,15 +29,16 @@ class BootReceiver : BroadcastReceiver() {
             action != Intent.ACTION_LOCKED_BOOT_COMPLETED
         ) return
 
-        // LOCKED_BOOT_COMPLETED 在 direct boot 阶段触发，此时凭据加密存储可能不可用，
-        // 等用户解锁后 BOOT_COMPLETED 会再次触发，那时再启动服务。
-        // 但部分机型只发 LOCKED_BOOT_COMPLETED，所以两种都尝试启动。
-        LogCollector.log("收到开机广播: action=$action, sdk=${Build.VERSION.SDK_INT}")
+        Log.d(TAG, "收到开机广播: action=$action, sdk=${Build.VERSION.SDK_INT}")
 
         try {
             BootService.startFromPrefs(context)
         } catch (e: Exception) {
-            LogCollector.log("⚠ 启动 BootService 失败: ${e.message}")
+            Log.e(TAG, "启动 BootService 失败: ${e.message}")
         }
+    }
+
+    companion object {
+        private const val TAG = "BootReceiver"
     }
 }

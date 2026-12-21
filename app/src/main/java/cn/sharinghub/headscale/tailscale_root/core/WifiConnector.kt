@@ -9,13 +9,12 @@ import cn.sharinghub.headscale.tailscale_root.util.LogCollector
 /**
  * WiFi 连接辅助。
  *
- * 本机（Flyme）在 WiFi 重新打开后不会自动连接已保存网络，supplicant 会一直停在 SCANNING，
- * 需要通过 wpa_cli 显式选择网络。
+ * 本机（Flyme）在 WiFi 重新打开后不会自动连接已保存网络，supplicant 会一直停在 SCANNING。
  *
- * 选网规则：
- *   1. 设置里指定了「优先网络」时，只在指定的网络里挑信号最强的；
- *   2. 指定的网络都不在范围内时，回退到全部已保存网络里信号最强的；
- *   3. 未指定优先网络时，直接选全部已保存网络里信号最强的。
+ * 重要：**不能依赖 wpa_cli**。实测该 ROM 上从 root shell 调 wpa_cli，
+ * status / list_networks / scan_results 全部返回空（控制接口不可用），
+ * 之前"WiFi 长时间不生效 / 读不到已保存网络"就是这个原因。
+ * 现在主路径全部走 [WifiManager]（系统服务，稳定），wpa_cli 仅作为可选补充。
  */
 object WifiConnector {
 
@@ -34,101 +33,126 @@ object WifiConnector {
     /**
      * 确保 WiFi 已连接到合适的目标网络（开机自启时调用）。
      *
-     * 开机早期 wpa_supplicant 可能还没就绪，list_networks 为空，
-     * 因此这里按超时轮询重试，而不是一次失败就放弃。
+     * 策略（按顺序）：
+     *   1. 已连接且符合优先列表 → 直接成功
+     *   2. WiFi 未打开 → 打开
+     *   3. 轮询等待系统自动连接；期间每 8s 调一次 [WifiManager.reconnect]
+     *   4. 超时后若 wpa_cli 控制接口可用，再尝试显式 select_network
      */
     fun ensureConnected(context: Context, timeoutMs: Long = 40_000): Boolean {
+        val ctx = context.applicationContext
+        val wm = ctx.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return false
+        val preferred = getPreferredSsids(ctx)
+
+        if (isConnected(ctx)) {
+            val current = currentSsid(ctx)
+            if (preferred.isEmpty() || current in preferred) {
+                LogCollector.log("WiFi 已连接: $current")
+                return true
+            }
+            LogCollector.log("当前连接 $current 不在优先列表，尝试切换")
+        }
+
+        if (!wm.isWifiEnabled) {
+            LogCollector.log("WiFi 未开启，正在打开")
+            runCatching { wm.isWifiEnabled = true }
+        }
+
         val deadline = System.currentTimeMillis() + timeoutMs
-        val preferred = getPreferredSsids(context)
-        var lastTarget: String? = null
-
+        var lastReconnect = 0L
         while (System.currentTimeMillis() < deadline) {
-            val current = currentSsid(context)
-            val connected = isConnected(context)
-
-            if (connected) {
+            if (isConnected(ctx)) {
+                val current = currentSsid(ctx)
                 if (preferred.isEmpty() || current in preferred) {
                     LogCollector.log("WiFi 已连接: $current")
                     return true
                 }
-                LogCollector.log("当前连接 $current 不在优先列表，尝试切换")
             }
-
-            val iface = detectInterface()
-            val saved = listSavedNetworks(iface)
-            if (saved.isEmpty()) {
-                LogCollector.log("WiFi 尚未就绪（读不到已保存网络），4s 后重试")
-                Thread.sleep(4_000)
-                continue
+            val now = System.currentTimeMillis()
+            if (now - lastReconnect > 8_000) {
+                // 系统级重连：不依赖 supplicant 控制接口
+                runCatching { wm.reconnect() }
+                lastReconnect = now
+                LogCollector.log("WiFi 尚未连接，触发系统重连")
             }
+            Thread.sleep(1_000)
+        }
 
+        // wpa_cli 兜底（仅在这个 ROM 恰好可用时生效）
+        val iface = detectInterface()
+        val saved = listSavedNetworks(iface)
+        if (saved.isNotEmpty()) {
             val signals = scanSignals(iface)
             val visible = saved.mapNotNull { (ssid, id) ->
                 signals[ssid]?.let { Candidate(id, ssid, it) }
             }
-            if (visible.isEmpty()) {
-                LogCollector.log("已保存网络都不在范围内，稍后重试")
-                Thread.sleep(3_000)
-                continue
-            }
-
-            val preferredVisible = if (preferred.isEmpty()) emptyList()
-            else visible.filter { it.ssid in preferred }
-            if (preferred.isNotEmpty() && preferredVisible.isEmpty()) {
-                LogCollector.log("⚠ 指定的优先网络都不在范围内，回退到信号最强的已保存网络")
-            }
-
+            val preferredVisible = visible.filter { preferred.isEmpty() || it.ssid in preferred }
             val pool = preferredVisible.ifEmpty { visible }
-            val target = pool.maxByOrNull { it.rssi } ?: continue
-
-            if (connected && current == target.ssid) {
-                LogCollector.log("已连接目标网络: ${target.ssid}")
-                return true
-            }
-
-            if (target.ssid != lastTarget) {
-                LogCollector.log("选择网络: ${target.ssid} (id=${target.id}, rssi=${target.rssi})")
-                lastTarget = target.ssid
-            }
-            wpaCli(iface, "select_network ${target.id}")
-            if (waitForConnected(context, 10_000)) {
-                LogCollector.log("WiFi 已连接: ${target.ssid}")
-                return true
+            val target = pool.maxByOrNull { it.rssi }
+            if (target != null && target.ssid != currentSsid(ctx)) {
+                LogCollector.log("wpa_cli 兜底选网: ${target.ssid} (id=${target.id})")
+                wpaCli(iface, "select_network ${target.id}")
+                if (waitForConnected(ctx, 10_000)) return true
             }
         }
 
         LogCollector.log("⚠ WiFi 连接超时")
-        return isConnected(context)
+        return isConnected(ctx)
     }
 
     fun isConnected(context: Context): Boolean {
-        val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val wm = context.applicationContext
+            .getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return false
         val info = wm.connectionInfo ?: return false
         return info.networkId != -1 && info.ipAddress != 0
     }
 
     fun currentSsid(context: Context): String {
-        // 优先用 wpa_cli（部分 ROM 的 WifiManager 会返回 <unknown ssid>）
+        val wm = context.applicationContext
+            .getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val fromSystem = wm?.connectionInfo?.ssid
+            ?.trim('"')
+            ?.takeIf { it.isNotEmpty() && it != "<unknown ssid>" }
+        if (fromSystem != null) return fromSystem
+
+        // 兜底：wpa_cli（少数 ROM 上 WifiManager 拿不到 SSID）
         val status = wpaCli(detectInterface(), "status")
-        val fromSupplicant = status.lineSequence()
+        return status.lineSequence()
             .firstOrNull { it.startsWith("ssid=") }
             ?.substringAfter("ssid=")
             ?.trim()
             .orEmpty()
-        if (fromSupplicant.isNotEmpty()) return fromSupplicant
-
-        val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        return wm.connectionInfo?.ssid?.trim('"').orEmpty()
     }
 
     /** 读取已保存网络 + 当前扫描信号，供设置页展示。 */
     fun loadSavedNetworks(context: Context): List<SavedNetwork> {
+        val ctx = context.applicationContext
+        val wm = ctx.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         val iface = detectInterface()
-        val saved = listSavedNetworks(iface)
+
+        // 已保存网络：优先系统接口，其次 wpa_cli
+        val saved = LinkedHashMap<String, Int>()
+        @Suppress("DEPRECATION")
+        wm?.configuredNetworks?.forEach { cfg ->
+            val ssid = cfg.SSID?.trim('"').orEmpty()
+            if (ssid.isNotEmpty()) saved[ssid] = cfg.networkId
+        }
+        if (saved.isEmpty()) saved.putAll(listSavedNetworks(iface))
         if (saved.isEmpty()) return emptyList()
 
-        val signals = scanSignals(iface)
-        val current = currentSsid(context)
+        // 扫描信号：优先系统接口，其次 wpa_cli
+        val signals = HashMap<String, Int>()
+        @Suppress("DEPRECATION")
+        wm?.scanResults?.forEach { result ->
+            val ssid = result.SSID?.trim('"').orEmpty()
+            if (ssid.isNotEmpty()) {
+                val old = signals[ssid]
+                if (old == null || result.level > old) signals[ssid] = result.level
+            }
+        }
+        if (signals.isEmpty()) signals.putAll(scanSignals(iface))
+
+        val current = currentSsid(ctx)
         return saved.map { (ssid, id) ->
             SavedNetwork(
                 id = id,
@@ -136,9 +160,11 @@ object WifiConnector {
                 rssi = signals[ssid],
                 connected = ssid == current
             )
-        }.sortedWith(compareByDescending<SavedNetwork> { it.connected }
-            .thenByDescending { it.rssi ?: Int.MIN_VALUE }
-            .thenBy { it.ssid })
+        }.sortedWith(
+            compareByDescending<SavedNetwork> { it.connected }
+                .thenByDescending { it.rssi ?: Int.MIN_VALUE }
+                .thenBy { it.ssid }
+        )
     }
 
     fun getPreferredSsids(context: Context): List<String> =

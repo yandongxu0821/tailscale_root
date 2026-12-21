@@ -1,7 +1,5 @@
 package cn.sharinghub.headscale.tailscale_root.ui
 
-import android.content.Context
-import android.content.SharedPreferences
 import android.os.Bundle
 import android.view.View
 import android.widget.TextView
@@ -13,7 +11,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import cn.sharinghub.headscale.tailscale_root.R
 import cn.sharinghub.headscale.tailscale_root.core.DaemonManager
-import org.json.JSONArray
 import org.json.JSONObject
 
 class HomeFragment : Fragment(R.layout.fragment_home) {
@@ -21,11 +18,9 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
     private lateinit var statusDot: View
     private lateinit var heroNetwork: TextView
     private lateinit var heroState: TextView
-    private lateinit var heroChip: TextView
     private lateinit var btnRefresh: android.widget.ImageButton
     private lateinit var textHostname: TextView
     private lateinit var textIp: TextView
-    private lateinit var textOnline: TextView
     private lateinit var textPeerCount: TextView
     private lateinit var textPeersEmpty: TextView
     private lateinit var recyclerPeers: RecyclerView
@@ -39,11 +34,6 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
     private var loading = false
     private var diagnosticsExpanded = false
     private var netcheckLoaded = false
-    private var connected = false
-
-    private val cachePrefs: SharedPreferences by lazy {
-        requireContext().getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
-    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -51,11 +41,9 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         statusDot = view.findViewById(R.id.hero_status_dot)
         heroNetwork = view.findViewById(R.id.hero_network)
         heroState = view.findViewById(R.id.hero_state)
-        heroChip = view.findViewById(R.id.hero_chip)
         btnRefresh = view.findViewById(R.id.btn_refresh)
         textHostname = view.findViewById(R.id.text_hostname)
         textIp = view.findViewById(R.id.text_ip)
-        textOnline = view.findViewById(R.id.text_online)
         textPeerCount = view.findViewById(R.id.text_peer_count)
         textPeersEmpty = view.findViewById(R.id.text_peers_empty)
         recyclerPeers = view.findViewById(R.id.recycler_peers)
@@ -87,13 +75,28 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         // 避免“诊断信息”成为初始焦点，导致 ScrollView 自动滚动
         view.findViewById<View>(R.id.btn_diagnostics).isFocusable = false
 
-        // 先用上次缓存填充页面，随后 onResume 再后台刷新
-        loadCachedSnapshot()
+        // 不再直接展示上次缓存的旧数据（信息可能已过期，误导性强），
+        // 先用占位符撑住布局，随后 onResume 后台拉取最新状态再填充。
+        showPlaceholders()
     }
 
     override fun onResume() {
         super.onResume()
         refreshState()
+    }
+
+    /** 首屏占位：所有可能过期的字段都显示占位，不带任何旧值。 */
+    private fun showPlaceholders() {
+        val ctx = requireContext()
+        statusDot.setBackgroundResource(R.drawable.bg_dot_offline)
+        heroState.text = getString(R.string.loading)
+        heroState.setTextColor(ContextCompat.getColor(ctx, R.color.app_on_surface_variant))
+        heroNetwork.text = getString(R.string.value_placeholder)
+        textHostname.text = getString(R.string.value_placeholder)
+        textIp.text = getString(R.string.value_placeholder)
+        textPeerCount.text = ""
+        textPeersEmpty.visibility = View.GONE
+        recyclerPeers.visibility = View.GONE
     }
 
     fun refreshState() {
@@ -107,73 +110,15 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             val statusText = DaemonManager.getStatus()
 
             val snapshot = runCatching { parseSnapshot(statusJson.output) }.getOrNull()
-            if (snapshot != null) saveSnapshotCache(running, snapshot)
             val rawStatus = statusText.output.ifBlank { statusText.error }
 
             activity?.runOnUiThread {
-                if (!isAdded) return@runOnUiThread
                 loading = false
+                if (!isAdded) return@runOnUiThread
                 btnRefresh.isEnabled = true
                 applySnapshot(running, snapshot, rawStatus)
-            }
+            } ?: run { loading = false }
         }.start()
-    }
-
-    /** 读取上次刷新的快照，先渲染页面避免空白。 */
-    private fun loadCachedSnapshot() {
-        val raw = cachePrefs.getString(KEY_CACHE, null) ?: return
-        val cached = runCatching {
-            val json = JSONObject(raw)
-            val peerArray = json.optJSONArray("peers") ?: JSONArray()
-            val peers = mutableListOf<Peer>()
-            for (index in 0 until peerArray.length()) {
-                val peer = peerArray.optJSONObject(index) ?: continue
-                peers += Peer(
-                    name = peer.optString("name"),
-                    ip = peer.optString("ip"),
-                    os = peer.optString("os"),
-                    online = peer.optBoolean("online", false),
-                    isExitNode = peer.optBoolean("exitNode", false),
-                )
-            }
-            Pair(
-                json.optBoolean("running", false),
-                Snapshot(
-                    backendState = json.optString("backendState", "NoState"),
-                    online = json.optBoolean("online", false),
-                    hostname = json.optString("hostname"),
-                    ip = json.optString("ip"),
-                    network = json.optString("network"),
-                    peers = peers,
-                )
-            )
-        }.getOrNull() ?: return
-
-        applySnapshot(cached.first, cached.second, "")
-    }
-
-    /** 刷新成功后写入缓存，供下次进入页面立即展示。 */
-    private fun saveSnapshotCache(running: Boolean, snapshot: Snapshot) {
-        val json = JSONObject().apply {
-            put("running", running)
-            put("backendState", snapshot.backendState)
-            put("online", snapshot.online)
-            put("hostname", snapshot.hostname)
-            put("ip", snapshot.ip)
-            put("network", snapshot.network)
-            put("peers", JSONArray().apply {
-                snapshot.peers.forEach { peer ->
-                    put(JSONObject().apply {
-                        put("name", peer.name)
-                        put("ip", peer.ip)
-                        put("os", peer.os)
-                        put("online", peer.online)
-                        put("exitNode", peer.isExitNode)
-                    })
-                }
-            })
-        }
-        cachePrefs.edit().putString(KEY_CACHE, json.toString()).apply()
     }
 
     private fun parseSnapshot(jsonText: String): Snapshot {
@@ -182,7 +127,6 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         val backendState = json.optString("BackendState", "NoState")
         val hostname = self?.optString("HostName").orEmpty()
             .ifBlank { self?.optString("DNSName").orEmpty().trimEnd('.') }
-        val online = self?.optBoolean("Online", false) ?: false
         val ip = firstIp(self)
         val network = json.optJSONObject("CurrentTailnet")
             ?.optString("Name").orEmpty()
@@ -209,7 +153,7 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         }
         peers.sortWith(compareByDescending<Peer> { it.online }.thenBy { it.name.lowercase() })
 
-        return Snapshot(backendState, online, hostname, ip, network, peers)
+        return Snapshot(backendState, hostname, ip, network, peers)
     }
 
     private fun firstIp(obj: JSONObject?): String {
@@ -219,10 +163,11 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
 
     private fun applySnapshot(running: Boolean, snapshot: Snapshot?, rawStatus: String) {
         val ctx = requireContext()
-        connected = snapshot?.backendState == "Running"
+        val connected = snapshot?.backendState == "Running"
 
+        // 状态点与状态文字都只反映"是否已连接"，避免和守护进程/在线状态重复展示
         statusDot.setBackgroundResource(
-            if (snapshot?.online == true) R.drawable.bg_dot_online else R.drawable.bg_dot_offline
+            if (connected) R.drawable.bg_dot_online else R.drawable.bg_dot_offline
         )
         heroState.text = getString(
             if (connected) R.string.state_connected else R.string.state_disconnected
@@ -234,29 +179,11 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             )
         )
 
-        val ip = snapshot?.ip.orEmpty()
-
         heroNetwork.text = snapshot?.network.orEmpty()
             .ifBlank { getString(R.string.value_placeholder) }
 
-        heroChip.text = getString(
-            if (running) R.string.value_daemon_running else R.string.value_daemon_stopped
-        )
-        heroChip.setTextColor(
-            ContextCompat.getColor(
-                ctx,
-                if (running) R.color.state_online else R.color.state_offline
-            )
-        )
-
         textHostname.text = snapshot?.hostname.orEmpty().ifBlank { getString(R.string.value_placeholder) }
-        textIp.text = ip.ifBlank { getString(R.string.label_not_assigned) }
-
-        val online = snapshot?.online == true
-        textOnline.text = getString(if (online) R.string.label_online else R.string.label_offline)
-        textOnline.setTextColor(
-            ContextCompat.getColor(ctx, if (online) R.color.state_online else R.color.state_offline)
-        )
+        textIp.text = snapshot?.ip.orEmpty().ifBlank { getString(R.string.label_not_assigned) }
 
         val peers = snapshot?.peers.orEmpty()
         adapter.submit(peers)
@@ -295,15 +222,9 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
 
     private data class Snapshot(
         val backendState: String,
-        val online: Boolean,
         val hostname: String,
         val ip: String,
         val network: String,
         val peers: List<Peer>,
     )
-
-    private companion object {
-        const val CACHE_PREFS = "home_status_cache"
-        const val KEY_CACHE = "snapshot"
-    }
 }

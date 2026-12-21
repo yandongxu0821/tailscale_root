@@ -540,6 +540,57 @@
                 android:layout_marginEnd="16dp"
                 android:background="@color/app_outline" />
 
+            <!-- 日志自动清理 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="16dp">
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:contentDescription="@string/log_auto_clean"
+                    app:srcCompat="@drawable/ic_file"
+                    app:tint="@color/app_on_surface_variant" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/log_auto_clean"
+                        android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/log_auto_clean_desc"
+                        android:textAppearance="@style/TextAppearance.TailscaleRoot.RowSubtitleGray" />
+
+                </LinearLayout>
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/switch_log_auto_clean"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp" />
+
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="48dp"
+                android:layout_marginEnd="16dp"
+                android:background="@color/app_outline" />
+
             <!-- 进入优先 WiFi 网络设置 -->
             <LinearLayout
                 android:id="@+id/row_wifi_priority"

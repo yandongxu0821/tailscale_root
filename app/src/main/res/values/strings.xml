@@ -14,14 +14,9 @@
     <string name="action_copy">复制</string>
     <string name="state_connected">已连接</string>
     <string name="state_disconnected">未连接</string>
-    <string name="state_daemon_running">守护进程运行中</string>
-    <string name="state_daemon_stopped">守护进程已停止</string>
-    <string name="value_daemon_running">运行中</string>
-    <string name="value_daemon_stopped">已停止</string>
     <string name="label_tailscale_ip">Tailscale IP</string>
     <string name="label_hostname">主机名</string>
     <string name="label_status">状态</string>
-    <string name="label_daemon">守护进程</string>
     <string name="label_online_status">在线状态</string>
     <string name="label_online">在线</string>
     <string name="label_offline">离线</string>
@@ -69,7 +64,6 @@
     <string name="section_daemon">守护进程</string>
     <string name="section_connection">连接</string>
     <string name="section_network">高级网络</string>
-    <string name="section_cli">命令行接口</string>
     <string name="switch_daemon">运行守护进程</string>
     <string name="text_start_daemon">启动守护进程</string>
     <string name="text_stop_daemon">停止守护进程</string>
@@ -97,6 +91,8 @@
     <string name="auto_start_daemon_desc">开机 15 秒后自动启动守护进程</string>
     <string name="auto_config_gateway">WiFi 和路由</string>
     <string name="auto_config_gateway_desc">开机后自动连接 WiFi、配置默认路由</string>
+    <string name="log_auto_clean">日志自动清理</string>
+    <string name="log_auto_clean_desc">超过 512KB 时自动保留最近日志</string>
     <string name="forward_v4">启用 IPv4 转发</string>
     <string name="forward_v4_desc">允许本机转发 IPv4 流量</string>
     <string name="forward_v6">启用 IPv6 转发</string>
@@ -105,9 +101,6 @@
     <string name="use_proxy_desc">关闭则守护进程直接连网</string>
     <string name="dns_nameserver">追加 DNS 服务器</string>
     <string name="dns_add">添加 223.5.5.5</string>
-    <string name="cli_path">/data/local/bin/tailscale</string>
-    <string name="cli_desc">有权限的应用可直接调用</string>
-    <string name="cli_copied">已复制 CLI 路径</string>
     <string name="result_hint">操作结果将在这里显示</string>
     <string name="result_title">操作结果</string>
     <string name="op_running">%1$s 中…</string>

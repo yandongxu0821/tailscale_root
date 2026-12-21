@@ -146,54 +146,6 @@
 
             </LinearLayout>
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingTop="6dp"
-                android:paddingBottom="6dp">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/label_daemon"
-                    android:textAppearance="@style/TextAppearance.TailscaleRoot.TableLabel" />
-
-                <TextView
-                    android:id="@+id/hero_chip"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/value_daemon_stopped"
-                    android:textAppearance="@style/TextAppearance.TailscaleRoot.TableValue" />
-
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingTop="6dp"
-                android:paddingBottom="6dp">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/label_online_status"
-                    android:textAppearance="@style/TextAppearance.TailscaleRoot.TableLabel" />
-
-                <TextView
-                    android:id="@+id/text_online"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/label_offline"
-                    android:textAppearance="@style/TextAppearance.TailscaleRoot.TableValue" />
-
-            </LinearLayout>
-
         </LinearLayout>
 
         <LinearLayout

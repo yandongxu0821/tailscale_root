@@ -6,17 +6,25 @@ import android.content.Intent
 import android.net.wifi.WifiManager
 import android.os.IBinder
 import android.preference.PreferenceManager
+import android.util.Log
 import cn.sharinghub.headscale.tailscale_root.util.LogCollector
+import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 开机自启实际执行者。
+ * 开机自启实际执行者（方案 X 重写版）。
  *
- * 为什么用 Service 而不是 BroadcastReceiver 里 Handler.postDelayed：
- * BroadcastReceiver.onReceive 返回后，进程随时可能被系统杀死，postDelayed 的 Runnable 永远不会执行。
- * Service 可以在后台持续运行到任务完成，保证自启逻辑可靠执行。
- *
- * 全部逻辑在子线程执行，避免阻塞主线程。
+ * 关键改动（对照 tailscale-root-analysis 文档 §方案 A + §方案 E）：
+ *   1. 顺序翻转：先等 WiFi/DNS 就绪，再起 tailscaled，最后 tailscale up。
+ *      原顺序（先启 daemon 再等 WiFi）导致 tailscaled 启动时拿不到 DNS，
+ *      连接 controlplane 卡住后不再重试 —— 表现为 offline。
+ *   2. 主动轮询替换盲等 sleep：
+ *      - waitForWifiAndDns() 轮询 DHCP IP + DNS 有值 + ping controlplane 成功，
+ *        最多 60s（比固定 sleep 15s 更可靠）
+ *      - waitForSocketReady() 轮询 tailscaled.sock 出现，最多 10s
+ *      - waitForBackendRunning() 轮询 BackendState=Running，最多 30s
+ *   3. 全部逻辑在子线程执行 + PersistentSu 已由 Application 预热，
+ *      整条链路不产生 NativeAccess 广播泄漏。
  */
 class BootService : Service() {
 
@@ -61,44 +69,153 @@ class BootService : Service() {
         wantTailscale: Boolean,
         useProxy: Boolean
     ) {
-        // 给系统 WiFi 服务和 DHCP 留时间
-        LogCollector.log("等待 15s 让系统服务就绪...")
-        Thread.sleep(15_000)
+        // ── 阶段 1：先让系统 WiFi/DHCP/DNS 就绪（方案 E 核心）─────────────
+        //
+        // 不管用户开不开 auto_enable_wifi，都要确保 DNS 真能用再启 tailscaled。
+        // 原因：tailscaled 一启动就尝试连接 controlplane，DNS 不可用时会卡住，
+        // 即使后续 DNS 恢复它也不会主动重连（文档 §问题 2）。
+        LogCollector.log("BootService: 等待系统网络就绪...")
+        LogCollector.autoCleanIfNeeded()
 
-        // 先拉起守护进程：它不依赖网络，避免 WiFi 慢/失败时守护进程也起不来
+        // ── 阶段 1：WiFi → DNS 修正 → 连通性探测（带重试）─────────────────
+        //
+        // 关键修复：
+        //  1. SystemGuard.ensureUsableDns() 挪到探测之前 —— 否则 DNS 若是残留的
+        //     100.x（tailscaled 未运行时的 MagicDNS），任何域名探测都会失败，
+        //     白白空转 60s。
+        //  2. 用 ping 公共 IP（不依赖 DNS）判断连通性。
+        //  3. 整个过程最多重试 MAX_NET_ATTEMPTS 次，避免"开机时 WiFi 起得慢
+        //     就永久不生效"。
+        var netReady = false
+        var attempt = 0
+        while (attempt < MAX_NET_ATTEMPTS && !netReady) {
+            attempt++
+            if (wantWifi) {
+                if (attempt == 1) {
+                    disableAirplaneModeIfNeeded()
+                    enableWifi()
+                } else {
+                    // 重试时再确认一次 WiFi 开关（可能被系统/用户关掉）
+                    enableWifi()
+                }
+                WifiConnector.ensureConnected(this, timeoutMs = 25_000L)
+            }
+
+            SystemGuard.ensureUsableDns()
+            netReady = waitForWifiAndDns(maxWaitMs = 30_000L)
+
+            if (!netReady) {
+                LogCollector.log("⚠ 第 $attempt/$MAX_NET_ATTEMPTS 次网络未就绪，10s 后重试")
+                Thread.sleep(10_000)
+            }
+        }
+        LogCollector.log(if (netReady) "系统网络/连通性就绪" else "⚠ 网络仍不可用，继续执行后续步骤")
+
+        // ── 阶段 1.5：系统时间兜底 ────────────────────────────────────────
+        // 本机 RTC 不保电，冷启动后常回到 1970，TLS 证书校验必失败。
+        SystemGuard.ensureSystemTime()
+        SystemGuard.ensureUsableDns()
+
+        // ── 阶段 2：网关路由（改路由也需要网络先可用）───────────────────────
+        if (wantGw) {
+            LogCollector.log("BootService: 配置网关路由")
+            GatewayManager.reconfigure(this, force = true)
+        }
+
+        // ── 阶段 3：启 tailscaled 守护进程 ─────────────────────────────────
         var daemonOk = false
         if (wantDaemon) {
             daemonOk = DaemonManager.startDaemon(this, useProxy)
             LogCollector.log(if (daemonOk) "守护进程自启成功" else "守护进程自启失败")
+            if (daemonOk) {
+                waitForSocketReady(maxWaitMs = 10_000L)
+            }
         }
 
-        var wifiOk = false
-        if (wantWifi) {
-            disableAirplaneModeIfNeeded()
-            enableWifi()
-            wifiOk = WifiConnector.ensureConnected(this)
-        }
-
-        if (wantGw) {
-            // 等 DHCP 分配完成再改路由
-            if (wifiOk) Thread.sleep(3_000)
-            GatewayManager.reconfigure(this, force = true)
-        }
-
-        if (daemonOk && wantTailscale && (wifiOk || !wantWifi)) {
-            // 等 tailscaled 就绪且网络可用再 up
-            Thread.sleep(5_000)
+        // ── 阶段 4：tailscale up + 等 BackendState=Running ────────────────
+        if (daemonOk && wantTailscale) {
             val res = DaemonManager.tailscaleUp()
-            LogCollector.log("tailscale up: ${res.output.ifBlank { res.error }}")
+            LogCollector.log("tailscale up: ${res.output.ifBlank { res.error }}", "app")
+            val running = waitForBackendRunning(maxWaitMs = 30_000L)
+            LogCollector.log(
+                if (running) "BackendState=Running" else "⚠ 未进入 Running（请查看日志）",
+                "app"
+            )
         }
 
         LogCollector.log("BootService 执行完毕")
     }
 
+    // ────────────────────────────────────────────────────────────────────
+    // 主动轮询工具方法（替代盲等 sleep）
+    // ────────────────────────────────────────────────────────────────────
+
     /**
-     * 飞行模式会抑制 WiFi 射频：开关显示已开启，但扫描不到任何热点。
-     * 开启自动 WiFi 的场景下需要先关闭飞行模式。
+     * 轮询等待 wlan0 拿到 IPv4 且公网连通（ping 223.5.5.5，不依赖 DNS）。
+     * 最多等 maxWaitMs。
      */
+    private fun waitForWifiAndDns(maxWaitMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + maxWaitMs
+        while (System.currentTimeMillis() < deadline) {
+            // 1. wlan0 是否有 IPv4 地址
+            val ipRes = RootShell.exec("ip -f inet addr show wlan0 2>/dev/null")
+            val hasIp = ipRes.output.contains("inet ")
+            if (!hasIp) {
+                Thread.sleep(3_000)
+                continue
+            }
+
+            // 2. 公网连通性（用 IP，避免 DNS 影响）
+            val ping = RootShell.exec("ping -c1 -W2 223.5.5.5 >/dev/null 2>&1 && echo OK")
+            if (ping.output.contains("OK")) return true
+
+            LogCollector.log("wlan0 已有 IP，但公网暂不可达，继续等待")
+            Thread.sleep(3_000)
+        }
+        return false
+    }
+
+    /** 轮询 tailscaled.sock 文件出现，最多 maxWaitMs。 */
+    private fun waitForSocketReady(maxWaitMs: Long): Boolean {
+        val sock = BinaryInstaller.getTailscaleSockPath()
+        val deadline = System.currentTimeMillis() + maxWaitMs
+        while (System.currentTimeMillis() < deadline) {
+            val r = RootShell.exec("[ -S $sock ] && echo READY")
+            if (r.output.contains("READY")) return true
+            Thread.sleep(500)
+        }
+        LogCollector.log("⚠ 等待 tailscaled socket 超时")
+        return false
+    }
+
+    /** 轮询 status --json 的 BackendState=Running；遇到 NeedsLogin/NeedsMachineAuth 提前返回 false。 */
+    private fun waitForBackendRunning(maxWaitMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + maxWaitMs
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                val r = DaemonManager.getStatusJson()
+                if (r.success) {
+                    when (val state = JSONObject(r.output).optString("BackendState")) {
+                        "Running" -> return true
+                        "NeedsLogin", "NeedsMachineAuth" -> {
+                            LogCollector.log("BackendState=$state，需要登录，停止等待")
+                            return false
+                        }
+                        else -> {
+                            LogCollector.log("BackendState=$state，继续等待")
+                        }
+                    }
+                }
+            } catch (_: Exception) { /* socket 尚未就绪时 JSON 解析失败，忽略 */ }
+            Thread.sleep(2_000)
+        }
+        return false
+    }
+
+    // ────────────────────────────────────────────────────────────────────
+    // 原有的 WiFi / 飞行模式处理（原样保留）
+    // ────────────────────────────────────────────────────────────────────
+
     private fun disableAirplaneModeIfNeeded() {
         val current = RootShell.exec("settings get global airplane_mode_on").output.trim()
         if (current != "1") return
@@ -114,18 +231,13 @@ class BootService : Service() {
         LogCollector.log("飞行模式已关闭")
     }
 
-    /**
-     * root 下优先用 svc wifi enable，比 WifiManager.setWifiEnabled 更可靠（部分 ROM 上后者返回 false）。
-     */
     private fun enableWifi() {
         runCatching {
             val wm = getSystemService(Context.WIFI_SERVICE) as WifiManager
 
-            // 1. root 方式（幂等：即使显示已开启也执行一次，确保退出飞行模式后射频真正恢复）
             val svcResult = RootShell.exec("svc wifi enable")
             if (svcResult.success) {
                 LogCollector.log("svc wifi enable 执行成功")
-                // 再确认一下状态
                 Thread.sleep(1500)
                 if (wm.isWifiEnabled) {
                     LogCollector.log("WiFi 已启用（svc）")
@@ -135,11 +247,9 @@ class BootService : Service() {
                 LogCollector.log("⚠ svc wifi enable 失败: ${svcResult.output.ifBlank { svcResult.error }}")
             }
 
-            // 2. settings put global
             val settingsResult = RootShell.exec("settings put global wifi_on 1")
             LogCollector.log("settings put global wifi_on 1: success=${settingsResult.success}")
 
-            // 3. 回退到 WifiManager
             @Suppress("DEPRECATION")
             val managerOk = wm.setWifiEnabled(true)
             LogCollector.log("WifiManager.setWifiEnabled 返回: $managerOk")
@@ -152,11 +262,16 @@ class BootService : Service() {
     }
 
     companion object {
+        private const val TAG = "BootService"
+
         const val EXTRA_WANT_WIFI = "want_wifi"
         const val EXTRA_WANT_GW = "want_gw"
         const val EXTRA_WANT_DAEMON = "want_daemon"
         const val EXTRA_WANT_TAILSCALE = "want_tailscale"
         const val EXTRA_USE_PROXY = "use_proxy"
+
+        /** 网络就绪的最大重试次数（开机时 WiFi/DHCP 起得慢时兜底） */
+        private const val MAX_NET_ATTEMPTS = 3
 
         private val running = AtomicBoolean(false)
 

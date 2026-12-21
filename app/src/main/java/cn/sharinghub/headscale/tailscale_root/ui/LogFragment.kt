@@ -30,7 +30,6 @@ class LogFragment : Fragment(R.layout.fragment_log) {
     private lateinit var logScroll: ScrollView
 
     /**
-     * "all" — 全部
      * "app" — 只看 App 自己的 LogCollector 消息
      * "daemon" — tailscaled 原生输出（无 tag 前缀的行）
      */
@@ -123,21 +122,14 @@ class LogFragment : Fragment(R.layout.fragment_log) {
     }
 
     private fun cycleTag() {
-        currentTag = when (currentTag) {
-            "all" -> "app"
-            "app" -> "daemon"
-            else -> "all"
-        }
+        currentTag = if (currentTag == "app") "daemon" else "app"
         updateTagDisplay()
     }
 
     private fun updateTagDisplay() {
-        val label = when (currentTag) {
-            "app" -> getString(R.string.log_app)
-            "daemon" -> getString(R.string.log_daemon)
-            else -> getString(R.string.log_general)
-        }
-        tagSelect.text = label
+        tagSelect.text = getString(
+            if (currentTag == "app") R.string.log_app else R.string.log_daemon
+        )
     }
 
     /**

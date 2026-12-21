@@ -111,7 +111,6 @@
     <string name="toast_op_failed">执行失败，请查看日志页</string>
 
     <!-- 日志页 -->
-    <string name="log_general">全部日志</string>
     <string name="log_app">应用日志</string>
     <string name="log_daemon">守护进程输出</string>
     <string name="log_empty">暂无日志</string>

@@ -62,12 +62,13 @@ class QuickStartService : Service() {
         SystemGuard.ensureSystemTime()
         SystemGuard.ensureUsableDns()
 
-        // 2. 二进制安装（缺失或强制时）
-        if (forceInstall || !isBinaryInstalled()) {
-            LogCollector.log("开始安装/校验 tailscale 二进制...")
-            val ok = BinaryInstaller.installAllBinaries(this)
-            LogCollector.log(if (ok) "二进制安装完成" else "⚠ 二进制安装失败")
-            if (!ok) {
+        // 2. 二进制安装（首次缺失时自动下载安装，强制时重装）
+        val installed = BinaryInstaller.isInstalled()
+        if (forceInstall || !installed) {
+            LogCollector.log(if (installed) "开始重新安装 tailscale 二进制..." else "未检测到二进制，开始首次安装...")
+            val result = UpdateManager.installOrUpdate(this, force = forceInstall)
+            LogCollector.log("二进制处理结果: success=${result.success}, ${result.message}")
+            if (!result.success) {
                 LogCollector.log("QuickStart 终止：二进制不可用")
                 return
             }
@@ -98,15 +99,6 @@ class QuickStartService : Service() {
             if (online) "QuickStart 完成：BackendState=Running"
             else "⚠ QuickStart 结束但未在 ${waitMs}ms 内进入 Running（请查看日志）"
         )
-    }
-
-    /** tailscaled / tailscale 二进制是否已安装且可执行 */
-    private fun isBinaryInstalled(): Boolean {
-        val r = RootShell.exec(
-            "[ -x ${BinaryInstaller.getTailscaledPath()} ] && " +
-                "[ -x ${BinaryInstaller.getTailscalePath()} ] && echo OK"
-        )
-        return r.output.contains("OK")
     }
 
     /** 轮询 socket 文件出现（最多 10s），不阻塞后续 up */

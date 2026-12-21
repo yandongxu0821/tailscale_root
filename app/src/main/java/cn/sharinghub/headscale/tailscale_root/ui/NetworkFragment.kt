@@ -9,9 +9,7 @@ import androidx.core.content.edit
 import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.findNavController
 import cn.sharinghub.headscale.tailscale_root.R
-import cn.sharinghub.headscale.tailscale_root.core.BinaryInstaller
 import cn.sharinghub.headscale.tailscale_root.core.DaemonManager
-import cn.sharinghub.headscale.tailscale_root.core.RootShell
 import cn.sharinghub.headscale.tailscale_root.core.UpdateManager
 import cn.sharinghub.headscale.tailscale_root.util.LogCollector
 
@@ -98,24 +96,13 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             updateProxyDesc()
         }
 
-        view.findViewById<View>(R.id.btn_install).setOnClickListener {
-            val ctx = requireContext()
-            runOp(getString(R.string.text_install), onFinish = {
-                versionLoaded = false
-                refreshState()
-            }) {
-                val ok = BinaryInstaller.installAllBinaries(ctx)
-                ok to ""
-            }
-        }
-
         view.findViewById<View>(R.id.btn_binaryupdate).setOnClickListener {
             val ctx = requireContext()
             runOp(getString(R.string.text_binary_update), onFinish = {
                 versionLoaded = false
                 refreshState()
             }) {
-                val result = UpdateManager.performUpdate(ctx)
+                val result = UpdateManager.installOrUpdate(ctx)
                 result.success to result.message
             }
         }
@@ -159,7 +146,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
 
         Thread {
             val running = DaemonManager.isRunning()
-            val version = if (loadVersion) UpdateManager.getLocalVersion() else null
+            val versions = if (loadVersion) UpdateManager.getLocalVersions() else null
 
             activity?.runOnUiThread {
                 if (!isAdded) return@runOnUiThread
@@ -167,12 +154,16 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                 switchDaemon.isChecked = running
                 updatingSwitches = false
 
-                if (version != null) {
+                if (versions != null) {
                     versionLoaded = true
-                    textVersion.text = if (version.isBlank()) {
-                        getString(R.string.text_binary_version_unknown)
+                    textVersion.text = if (versions.tailscale == null && versions.tailscaled == null) {
+                        getString(R.string.text_binary_not_installed)
                     } else {
-                        getString(R.string.text_binary_version, version)
+                        getString(
+                            R.string.text_binary_version,
+                            versions.tailscale ?: getString(R.string.value_placeholder),
+                            versions.tailscaled ?: getString(R.string.value_placeholder)
+                        )
                     }
                 }
             }

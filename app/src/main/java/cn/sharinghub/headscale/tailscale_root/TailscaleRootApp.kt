@@ -4,7 +4,9 @@ import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
 import android.preference.PreferenceManager
+import cn.sharinghub.headscale.tailscale_root.core.BinaryInstaller
 import cn.sharinghub.headscale.tailscale_root.core.PersistentSu
+import cn.sharinghub.headscale.tailscale_root.core.UpdateManager
 import cn.sharinghub.headscale.tailscale_root.util.LogCollector
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.edit
@@ -27,6 +29,13 @@ class TailscaleRootApp : Application() {
             LogCollector.ensureReady()
             // 超限兜底清理（>512KB 截断）
             runCatching { LogCollector.autoCleanIfNeeded() }
+
+            // 包内不再携带二进制：首次启动未安装时自动下载安装
+            if (!BinaryInstaller.isInstalled()) {
+                LogCollector.log("首次启动：未检测到 tailscale 二进制，开始自动安装")
+                val result = UpdateManager.installOrUpdate(this)
+                LogCollector.log("首次启动安装结果: success=${result.success}, ${result.message}")
+            }
         }.start()
     }
 

@@ -143,23 +143,10 @@
                 android:paddingEnd="16dp">
 
                 <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_install"
-                    style="@style/Widget.TailscaleRoot.Button.Outline"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:drawablePadding="6dp"
-                    android:text="@string/text_install"
-                    app:drawableStartCompat="@drawable/ic_download"
-                    app:drawableTint="@color/brand_primary" />
-
-                <androidx.appcompat.widget.AppCompatButton
                     android:id="@+id/btn_binaryupdate"
                     style="@style/Widget.TailscaleRoot.Button.Outline"
-                    android:layout_width="0dp"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
                     android:drawablePadding="6dp"
                     android:text="@string/text_binary_update"
                     app:drawableStartCompat="@drawable/ic_refresh"

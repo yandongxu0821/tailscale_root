@@ -68,9 +68,9 @@
     <string name="text_start_daemon">启动守护进程</string>
     <string name="text_stop_daemon">停止守护进程</string>
     <string name="text_daemon_desc">通过 root 启动 tailscaled 后台服务</string>
-    <string name="text_install">安装二进制</string>
-    <string name="text_binary_update">检查更新</string>
-    <string name="text_binary_version">当前版本：%1$s</string>
+    <string name="text_binary_update">安装 / 更新</string>
+    <string name="text_binary_version">tailscale：%1$s · tailscaled：%2$s</string>
+    <string name="text_binary_not_installed">当前版本：未安装</string>
     <string name="text_binary_version_unknown">当前版本：未知</string>
     <string name="text_connect">连接 Tailscale</string>
     <string name="text_connect_desc">执行 tailscale up，建立网络连接</string>

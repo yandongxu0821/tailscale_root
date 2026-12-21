@@ -1,68 +1,106 @@
 package cn.sharinghub.headscale.tailscale_root.core
 
-import android.annotation.SuppressLint
-import android.content.Context
 import cn.sharinghub.headscale.tailscale_root.util.LogCollector
 import java.io.File
-import java.io.FileOutputStream
 
+/**
+ * 二进制文件管理：路径约定、安装状态检查、暂存/备份/原子替换/回滚。
+ *
+ * 包内不再携带二进制，实际下载与版本判断由 [UpdateManager] 负责。
+ * 暂存目录与安装目录位于同一文件系统，保证 `mv` 为原子 rename。
+ */
 object BinaryInstaller {
 
     private const val INSTALL_PATH = "/data/local/tailscale/"
-
-    @SuppressLint("SetWorldReadable")
-    private fun extractToTemp(context: Context, assetName: String, outputName: String): File {
-        val tempFile = File(context.filesDir, outputName)
-        context.assets.open(assetName).use { input ->
-            FileOutputStream(tempFile).use { output ->
-                input.copyTo(output)
-            }
-        }
-        tempFile.setReadable(true, false)
-        tempFile.setExecutable(true, false)
-        return tempFile
-    }
-
-    /**
-     * 一次性安装 tailscaled / tailscale 二进制。
-     *
-     * 整个流程合并到 **单次 RootShell.exec**（最终走 PersistentSu 管道），
-     * 避免以前 mkdir / cp tailscaled / cp tailscale 分别多次
-     * Runtime.exec("su", "-c", ...) 每次都产生一次 SuperSU NativeAccess 泄漏。
-     */
-    @SuppressLint("SetWorldReadable")
-    fun installAllBinaries(context: Context): Boolean {
-        return try {
-            // 1. 先把两个资产写到 App 私有目录（不走 root）
-            val tempTailscaled = extractToTemp(context, "tailscaled", "tailscaled")
-            val tempTailscale = extractToTemp(context, "tailscale", "tailscale")
-            LogCollector.log("资产已写入临时目录")
-
-            // 2. 一次 PersistentSu 调用完成 mkdir + cp + chmod（只 fork 一次 su）
-            val cmds = listOf(
-                // 安装目录
-                "mkdir -p $INSTALL_PATH && chmod 755 $INSTALL_PATH",
-                // tailscaled 二进制
-                "cp ${tempTailscaled.absolutePath} ${getTailscaledPath()} && chmod 755 ${getTailscaledPath()}",
-                // tailscale CLI
-                "cp ${tempTailscale.absolutePath} ${getTailscalePath()} && chmod 755 ${getTailscalePath()}"
-            )
-            val result = RootShell.exec(cmds)
-
-            LogCollector.log("二进制安装: success=${result.success}")
-            if (!result.success) {
-                LogCollector.log("⚠ 安装失败输出: ${result.output.ifBlank { result.error }}")
-                return false
-            }
-
-            true
-        } catch (e: Exception) {
-            LogCollector.log("安装失败: ${e.message}")
-            false
-        }
-    }
+    private const val STAGING_PATH = "/data/local/tailscale/.staging/"
+    private const val BACKUP_PATH = "/data/local/tailscale/backup/"
 
     fun getTailscaledPath(): String = INSTALL_PATH + "tailscaled"
     fun getTailscalePath(): String = INSTALL_PATH + "tailscale"
     fun getTailscaleSockPath(): String = INSTALL_PATH + "tailscaled.sock"
+
+    private fun stagingTailscalePath(): String = STAGING_PATH + "tailscale"
+    private fun stagingTailscaledPath(): String = STAGING_PATH + "tailscaled"
+    private fun backupTailscalePath(): String = BACKUP_PATH + "tailscale"
+    private fun backupTailscaledPath(): String = BACKUP_PATH + "tailscaled"
+
+    /** 两个二进制是否都已安装且可执行。 */
+    fun isInstalled(): Boolean {
+        val res = RootShell.exec(
+            "[ -x ${getTailscalePath()} ] && [ -x ${getTailscaledPath()} ] && echo OK"
+        )
+        return res.output.contains("OK")
+    }
+
+    /** 将解压出的新二进制复制到暂存目录并设置权限。 */
+    fun stageBinaries(tailscaleSrc: File, tailscaledSrc: File): Boolean {
+        val stagedTailscale = stagingTailscalePath()
+        val stagedTailscaled = stagingTailscaledPath()
+        val cmds = listOf(
+            "mkdir -p $INSTALL_PATH $STAGING_PATH && chmod 755 $INSTALL_PATH $STAGING_PATH",
+            "cp '${tailscaleSrc.absolutePath}' $stagedTailscale && chmod 755 $stagedTailscale",
+            "cp '${tailscaledSrc.absolutePath}' $stagedTailscaled && chmod 755 $stagedTailscaled",
+            "[ -x $stagedTailscale ] && [ -x $stagedTailscaled ] && echo STAGED"
+        )
+        val res = RootShell.exec(cmds)
+        val ok = res.output.contains("STAGED")
+        if (!ok) LogCollector.log("暂存新二进制失败：${res.output.ifBlank { res.error }}")
+        return ok
+    }
+
+    /** 备份当前已安装的两个二进制，供替换失败时回滚。 */
+    fun backupExisting(): Boolean {
+        val cmds = listOf(
+            "mkdir -p $BACKUP_PATH && chmod 755 $BACKUP_PATH",
+            "cp -p ${getTailscalePath()} ${backupTailscalePath()}",
+            "cp -p ${getTailscaledPath()} ${backupTailscaledPath()}",
+            "[ -f ${backupTailscalePath()} ] && [ -f ${backupTailscaledPath()} ] && echo BACKED_UP"
+        )
+        val res = RootShell.exec(cmds)
+        val ok = res.output.contains("BACKED_UP")
+        if (!ok) LogCollector.log("备份旧二进制失败：${res.output.ifBlank { res.error }}")
+        return ok
+    }
+
+    /** 用暂存目录中的新二进制原子替换正式文件（同分区 mv rename）。 */
+    fun commitStaged(): Boolean {
+        val cmds = listOf(
+            "mv -f ${stagingTailscalePath()} ${getTailscalePath()}",
+            "mv -f ${stagingTailscaledPath()} ${getTailscaledPath()}",
+            "chmod 755 ${getTailscalePath()} ${getTailscaledPath()}",
+            "[ -x ${getTailscalePath()} ] && [ -x ${getTailscaledPath()} ] && echo COMMITTED"
+        )
+        val res = RootShell.exec(cmds)
+        val ok = res.output.contains("COMMITTED")
+        if (!ok) LogCollector.log("替换二进制失败：${res.output.ifBlank { res.error }}")
+        return ok
+    }
+
+    /** 从备份恢复旧二进制（同样通过暂存目录原子替换，并保留备份文件）。 */
+    fun rollbackFromBackup(): Boolean {
+        val stagedTailscale = stagingTailscalePath()
+        val stagedTailscaled = stagingTailscaledPath()
+        val cmds = listOf(
+            "mkdir -p $STAGING_PATH",
+            "cp -p ${backupTailscalePath()} $stagedTailscale && cp -p ${backupTailscaledPath()} $stagedTailscaled",
+            "mv -f $stagedTailscale ${getTailscalePath()}",
+            "mv -f $stagedTailscaled ${getTailscaledPath()}",
+            "chmod 755 ${getTailscalePath()} ${getTailscaledPath()}",
+            "[ -x ${getTailscalePath()} ] && [ -x ${getTailscaledPath()} ] && echo ROLLED_BACK"
+        )
+        val res = RootShell.exec(cmds)
+        val ok = res.output.contains("ROLLED_BACK")
+        if (!ok) LogCollector.log("回滚旧二进制失败：${res.output.ifBlank { res.error }}")
+        return ok
+    }
+
+    /** 首次安装失败时清理已落盘的残缺二进制。 */
+    fun removeInstalled() {
+        RootShell.exec("rm -f ${getTailscalePath()} ${getTailscaledPath()}")
+    }
+
+    /** 清理暂存目录。 */
+    fun cleanupStaging() {
+        RootShell.exec("rm -rf $STAGING_PATH")
+    }
 }

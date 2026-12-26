@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.preference.PreferenceManager
 import android.view.View
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.edit
 import androidx.fragment.app.Fragment
@@ -75,12 +76,18 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     }
 
     private fun setupListeners(view: View) {
+        val btnBinaryUpdate = view.findViewById<View>(R.id.btn_binaryupdate)
+        val btnDeployCleanup = view.findViewById<View>(R.id.btn_deploy_cleanup)
+        // 两个部署按钮都会改动本地二进制，执行期间一起禁用，避免并发安装/清除。
+        val deployControls = listOf(btnBinaryUpdate, btnDeployCleanup)
+
         switchDaemon.setOnCheckedChangeListener { _, isChecked ->
             if (updatingSwitches) return@setOnCheckedChangeListener
             val useProxy = PreferenceManager.getDefaultSharedPreferences(requireContext())
                 .getBoolean("use_proxy", false)
             runOp(
                 getString(if (isChecked) R.string.text_start_daemon else R.string.text_stop_daemon),
+                busyControls = listOf(switchDaemon),
                 onFinish = { refreshState() }
             ) {
                 val ok = if (isChecked) DaemonManager.startDaemon(requireContext(), useProxy) else DaemonManager.stopDaemon()
@@ -96,27 +103,65 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             updateProxyDesc()
         }
 
-        view.findViewById<View>(R.id.btn_binaryupdate).setOnClickListener {
+        btnBinaryUpdate.setOnClickListener {
             val ctx = requireContext()
-            runOp(getString(R.string.text_binary_update), onFinish = {
-                versionLoaded = false
-                refreshState()
-            }) {
+            runOp(
+                getString(R.string.text_binary_update),
+                busyControls = deployControls,
+                onFinish = {
+                    versionLoaded = false
+                    refreshState()
+                }
+            ) {
                 val result = UpdateManager.installOrUpdate(ctx)
                 result.success to result.message
             }
         }
 
-        view.findViewById<View>(R.id.btn_connect).setOnClickListener {
-            val useProxy = PreferenceManager.getDefaultSharedPreferences(requireContext())
-                .getBoolean("use_proxy", false)
-            runOp(getString(R.string.text_connect), onFinish = { refreshState() }) {
-                if (!DaemonManager.isRunning()) {
-                    DaemonManager.startDaemon(requireContext(), useProxy)
+        btnDeployCleanup.setOnClickListener {
+            confirm(R.string.deploy_cleanup_confirm) {
+                val ctx = requireContext()
+                runOp(
+                    getString(R.string.text_deploy_cleanup),
+                    busyControls = deployControls,
+                    onFinish = {
+                        versionLoaded = false
+                        refreshState()
+                    }
+                ) {
+                    val result = UpdateManager.uninstallLocal(ctx)
+                    result.success to result.message
                 }
-                val result = DaemonManager.tailscaleUp()
-                LogCollector.log("tailscale up：${result.output.ifBlank { result.error }}", "app")
-                result.success to result.output.ifBlank { result.error }
+            }
+        }
+
+        view.findViewById<View>(R.id.btn_connect).setOnClickListener {
+            val appContext = requireContext().applicationContext
+            val useProxy = PreferenceManager.getDefaultSharedPreferences(appContext)
+                .getBoolean("use_proxy", false)
+            var openLoginOptions = false
+            runOp(getString(R.string.text_connect), onFinish = {
+                refreshState()
+                if (openLoginOptions && isAdded) {
+                    findNavController().navigate(R.id.navigation_up_options)
+                }
+            }) {
+                if (!DaemonManager.isRunning()) {
+                    DaemonManager.startDaemon(appContext, useProxy)
+                }
+                val status = runCatching { DaemonManager.getStatusSnapshot() }.getOrNull()
+                when {
+                    status?.needsLogin == true -> {
+                        openLoginOptions = true
+                        true to getString(R.string.open_login_options)
+                    }
+                    status == null -> false to getString(R.string.config_not_ready)
+                    else -> {
+                        val result = DaemonManager.tailscaleUp(appContext)
+                        LogCollector.log("tailscale up：${result.error}", "app")
+                        result.success to result.error.ifBlank { status.backendState }
+                    }
+                }
             }
         }
 
@@ -170,12 +215,22 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         }.start()
     }
 
+    private fun confirm(message: Int, action: () -> Unit) {
+        AlertDialog.Builder(requireContext())
+            .setMessage(message)
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton(R.string.action_confirm) { _, _ -> action() }
+            .show()
+    }
+
     private fun runOp(
         title: String,
+        busyControls: List<View> = emptyList(),
         onFinish: (() -> Unit)? = null,
         action: () -> Pair<Boolean, String>,
     ) {
         if (!isAdded) return
+        busyControls.forEach { it.isEnabled = false }
         textResult.text = getString(R.string.op_running, title)
         val noOutput = getString(R.string.op_no_output)
 
@@ -189,6 +244,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
 
             activity?.runOnUiThread {
                 if (!isAdded) return@runOnUiThread
+                busyControls.forEach { it.isEnabled = true }
                 textResult.text = getString(
                     if (ok) R.string.op_success else R.string.op_failed,
                     title,

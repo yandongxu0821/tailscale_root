@@ -103,4 +103,15 @@ object BinaryInstaller {
     fun cleanupStaging() {
         RootShell.exec("rm -rf $STAGING_PATH")
     }
+
+    /** 删除整个部署目录：二进制、暂存、备份、状态与日志。 */
+    fun removeAll(): Boolean {
+        val res = RootShell.exec(
+            listOf(
+                "rm -rf $INSTALL_PATH",
+                "[ ! -e $INSTALL_PATH ] && echo REMOVED",
+            )
+        )
+        return res.output.contains("REMOVED")
+    }
 }

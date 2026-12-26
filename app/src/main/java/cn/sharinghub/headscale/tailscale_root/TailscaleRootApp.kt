@@ -30,8 +30,9 @@ class TailscaleRootApp : Application() {
             // 超限兜底清理（>512KB 截断）
             runCatching { LogCollector.autoCleanIfNeeded() }
 
-            // 包内不再携带二进制：首次启动未安装时自动下载安装
-            if (!BinaryInstaller.isInstalled()) {
+            // 包内不再携带二进制：首次启动未安装时自动下载安装；
+            // 用户手动清除部署后跳过自动安装，避免下次冷启动又装回来。
+            if (!BinaryInstaller.isInstalled() && !UpdateManager.isAutoInstallSkipped(this)) {
                 LogCollector.log("首次启动：未检测到 tailscale 二进制，开始自动安装")
                 val result = UpdateManager.installOrUpdate(this)
                 LogCollector.log("首次启动安装结果: success=${result.success}, ${result.message}")

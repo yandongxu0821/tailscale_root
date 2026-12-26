@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 快速启动的实际执行者：在子线程中顺序完成
  *   1. 二进制安装/校验（缺失或 force_install 时）
  *   2. 启动 tailscaled 守护进程（若未运行）
- *   3. tailscale up（可带 authkey）
+ *   3. tailscale up（可带 auth-key）
  *   4. 轮询等待 BackendState 进入 Running
  *
  * 全部结果写入 /data/local/tailscale/tailscaled.log，自动化方可通过读取该文件判断成败。
@@ -90,7 +90,7 @@ class QuickStartService : Service() {
 
         // 4. 等 socket 就绪后执行 up（tailscaled 启动后才会创建 socket）
         waitForSocketReady()
-        val upResult = DaemonManager.tailscaleUp(authKey)
+        val upResult = DaemonManager.tailscaleUp(this, authKey)
         LogCollector.log("tailscale up: ${upResult.output.ifBlank { upResult.error }}", "app")
 
         // 5. 轮询等待 Running

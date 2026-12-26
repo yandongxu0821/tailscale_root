@@ -24,7 +24,8 @@ object RootShell {
     data class CommandResult(
         val success: Boolean,
         val output: String,
-        val error: String
+        val error: String,
+        val exitCode: Int? = null,
     )
 
     fun exec(cmd: String): CommandResult = exec(listOf(cmd))
@@ -54,7 +55,8 @@ object RootShell {
             CommandResult(
                 success = exitCode == 0,
                 output = stdout.trim(),
-                error = stderr.trim()
+                error = stderr.trim(),
+                exitCode = exitCode,
             )
         } catch (e: Exception) {
             CommandResult(false, "", e.message ?: "Exception")
@@ -68,7 +70,12 @@ object RootShell {
      * `su -c "cmd1; cmd2; ..."` 跑完所有命令，stdout 逐行推送。
      * 仍然只 fork 一次 su。
      */
-    fun execStreaming(commands: List<String>, onLine: (String) -> Unit): CommandResult {
+    fun execStreaming(
+        commands: List<String>,
+        onLine: (String) -> Unit,
+        shouldCancel: () -> Boolean = { false },
+        onCancel: () -> Unit = {},
+    ): CommandResult {
         val joined = commands.joinToString(" && ")
         return try {
             val process = Runtime.getRuntime().exec(arrayOf("su", "-c", joined))
@@ -91,14 +98,43 @@ object RootShell {
             outThread.start()
             errThread.start()
 
-            val exitCode = process.waitFor()
-            outThread.join()
-            errThread.join()
+            var exitCode: Int? = null
+            var cancelled = false
+            var cancelDeadline = 0L
+            while (exitCode == null) {
+                try {
+                    exitCode = process.exitValue()
+                    break
+                } catch (_: IllegalThreadStateException) {
+                    // 进程仍在运行，继续检查取消标记。
+                }
+
+                if (!cancelled && shouldCancel()) {
+                    cancelled = true
+                    cancelDeadline = System.currentTimeMillis() + 3_000L
+                    runCatching { onCancel() }
+                    runCatching { process.destroy() }
+                }
+                if (cancelled && System.currentTimeMillis() >= cancelDeadline) break
+                Thread.sleep(100L)
+            }
+
+            if (exitCode == null) {
+                outThread.join(500L)
+                errThread.join(500L)
+            } else {
+                outThread.join()
+                errThread.join()
+            }
 
             CommandResult(
-                success = exitCode == 0,
+                success = exitCode == 0 && !cancelled,
                 output = stdout.toString().trim(),
-                error = stderr.toString().trim()
+                error = when {
+                    cancelled -> "命令已取消"
+                    else -> stderr.toString().trim()
+                },
+                exitCode = exitCode,
             )
         } catch (e: Exception) {
             CommandResult(false, "", e.message ?: "Exception")

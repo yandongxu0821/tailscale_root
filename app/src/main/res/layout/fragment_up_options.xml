@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/scroll_up_options"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:clipToPadding="false"
@@ -12,9 +13,32 @@
     android:paddingBottom="24dp">
 
     <LinearLayout
+        android:id="@+id/layout_up_content"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical">
+
+        <!-- 当前节点与配置读取状态 -->
+        <LinearLayout
+            style="@style/Widget.TailscaleRoot.Card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="16dp">
+
+            <TextView
+                android:id="@+id/text_login_state"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/loading"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.CardTitle" />
+
+            <TextView
+                android:id="@+id/text_node_identity"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowSubtitle" />
+        </LinearLayout>
 
         <!-- 认证与登录 -->
         <TextView
@@ -50,16 +74,78 @@
                 android:inputType="textPassword"
                 android:maxLines="1" />
 
-            <androidx.appcompat.widget.SwitchCompat
-                android:id="@+id/check_force_reauth"
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btn_force_reauth"
+                style="@style/Widget.TailscaleRoot.Button.Outline"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:paddingTop="8dp"
-                android:paddingBottom="4dp"
-                android:text="@string/force_reauth"
-                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
+                android:layout_marginTop="12dp"
+                android:text="@string/force_reauth" />
 
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/layout_auth_url"
+            style="@style/Widget.TailscaleRoot.Card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:padding="16dp"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/auth_required"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.CardTitle" />
+
+            <ImageView
+                android:id="@+id/image_auth_qr"
+                android:layout_width="220dp"
+                android:layout_height="220dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="12dp"
+                android:background="@android:color/white"
+                android:contentDescription="@string/auth_qr_description"
+                android:padding="8dp" />
+
+            <TextView
+                android:id="@+id/text_auth_url"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.Mono"
+                android:textIsSelectable="true" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_copy_auth_url"
+                    style="@style/Widget.TailscaleRoot.Button.Text"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/action_copy" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_open_auth_url"
+                    style="@style/Widget.TailscaleRoot.Button.Text"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/open_browser" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/ascii_qr_hint"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowSubtitle" />
         </LinearLayout>
 
         <!-- 连接配置 -->
@@ -206,32 +292,6 @@
             android:padding="16dp">
 
             <androidx.appcompat.widget.SwitchCompat
-                android:id="@+id/check_json"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingBottom="4dp"
-                android:text="@string/json_json"
-                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
-
-            <androidx.appcompat.widget.SwitchCompat
-                android:id="@+id/check_qr"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingTop="8dp"
-                android:paddingBottom="4dp"
-                android:text="@string/qr"
-                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
-
-            <androidx.appcompat.widget.SwitchCompat
-                android:id="@+id/check_reset"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingTop="8dp"
-                android:paddingBottom="4dp"
-                android:text="@string/reset"
-                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
-
-            <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/check_shields_up"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -256,18 +316,45 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:hint="@string/timeout"
-                android:inputType="text"
-                android:maxLines="1" />
+                android:inputType="number"
+                android:maxLines="1"
+                android:text="120" />
 
         </LinearLayout>
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btn_reset_up"
+            style="@style/Widget.TailscaleRoot.Button.Outline"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="@string/reset_config"
+            android:textColor="@color/state_offline" />
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btn_execute_up"
             style="@style/Widget.TailscaleRoot.Button.Primary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="12dp"
             android:text="@string/text_execute" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btn_cancel_up"
+            style="@style/Widget.TailscaleRoot.Button.Outline"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/cancel_login"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/text_up_elapsed"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:textAppearance="@style/TextAppearance.TailscaleRoot.RowSubtitle" />
 
         <TextView
             android:id="@+id/text_up_result"

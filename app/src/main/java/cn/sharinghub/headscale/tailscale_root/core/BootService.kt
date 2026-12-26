@@ -134,7 +134,7 @@ class BootService : Service() {
 
         // ── 阶段 4：tailscale up + 等 BackendState=Running ────────────────
         if (daemonOk && wantTailscale) {
-            val res = DaemonManager.tailscaleUp()
+            val res = DaemonManager.tailscaleUp(this)
             LogCollector.log("tailscale up: ${res.output.ifBlank { res.error }}", "app")
             val running = waitForBackendRunning(maxWaitMs = 30_000L)
             LogCollector.log(

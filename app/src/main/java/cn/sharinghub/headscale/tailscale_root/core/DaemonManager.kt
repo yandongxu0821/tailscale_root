@@ -121,17 +121,32 @@ object DaemonManager {
     }
 
     /**
-     * 建立 tailscale 网络连接
+     * 建立 tailscale 网络连接。所有入口共用 UpConfig 和结构化 up 执行器。
      */
-    fun tailscaleUp(authKey: String? = null): RootShell.CommandResult {
-        val baseCmd = "${BinaryInstaller.getTailscalePath()} --socket=$SOCKET_PATH up"
-        val fullCmd = if (!authKey.isNullOrBlank()) "$baseCmd --authkey=$authKey" else baseCmd
-        val result = RootShell.exec(fullCmd)
-        LogCollector.logBlock("== tailscale up ==\n$fullCmd\nrc=${if (result.success) "ok" else "fail"}\n${result.output}", "app")
-        result.error.takeIf { it.isNotBlank() }?.let {
-            LogCollector.logBlock("stderr:\n$it", "app")
+    fun tailscaleUp(
+        context: Context,
+        authKey: String? = null,
+        timeoutSeconds: Int = 120,
+    ): RootShell.CommandResult {
+        return try {
+            val config = UpConfigStore.load(context)
+            val key = authKey.orEmpty()
+            val displayCommand = TailscaleUpCommand.redactAuthKey(
+                TailscaleUpCommand.build(config, timeoutSeconds, key),
+                key,
+            )
+            LogCollector.log("执行：$displayCommand", "app")
+            val result = TailscaleUpRunner.run(config, timeoutSeconds, key)
+            LogCollector.log(
+                "tailscale up 结束：exitCode=${result.exitCode ?: "未知"}，${result.error}",
+                "app",
+            )
+            result
+        } catch (e: Exception) {
+            val message = e.message ?: e.javaClass.name
+            LogCollector.log("tailscale up 启动失败：$message", "app")
+            RootShell.CommandResult(false, "", message)
         }
-        return result
     }
 
     /**
@@ -163,6 +178,14 @@ object DaemonManager {
         return RootShell.exec(
             "${BinaryInstaller.getTailscalePath()} --socket=$SOCKET_PATH status --json"
         )
+    }
+
+    fun getStatusSnapshot(): TailscaleStatus {
+        val result = getStatusJson()
+        if (!result.success) {
+            throw IllegalStateException(result.error.ifBlank { result.output }.ifBlank { "status 读取失败" })
+        }
+        return TailscaleStatus.parse(result.output)
     }
 
     /**

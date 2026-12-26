@@ -101,7 +101,7 @@ object PersistentSu {
                 stateLock.withLock { if (currentFrame === frame) currentFrame = null }
 
                 if (rc != null) {
-                    return RootShell.CommandResult(rc == 0, text, "")
+                    return RootShell.CommandResult(rc == 0, text, "", rc)
                 }
 
                 // 超时或进程死亡：重启 shell 丢掉管道残留，再试一次

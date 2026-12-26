@@ -1,5 +1,5 @@
 *.iml
-.gradle
+.gradle/
 .idea/
 .vscode/
 .kotlin/
@@ -14,6 +14,6 @@ app/*.jks
 *.jks
 .gradle/gradle.properties
 app/release
-gradle/
 gradlew*
-
+.trae/
+.screenshots/

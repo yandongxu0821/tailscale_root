@@ -20,7 +20,6 @@ import cn.sharinghub.headscale.tailscale_root.databinding.ActivityMainBinding
 import cn.sharinghub.headscale.tailscale_root.ui.HomeFragment
 import cn.sharinghub.headscale.tailscale_root.ui.NetworkFragment
 import cn.sharinghub.headscale.tailscale_root.util.LogCollector
-import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
@@ -111,14 +110,12 @@ class MainActivity : AppCompatActivity() {
 
         Thread {
             // 先查 socket 是否存在：守护进程已停时直接判定未连接，避免 status 调用等待超时
-            val connected = if (!DaemonManager.isRunning()) {
-                false
+            val status = if (DaemonManager.isRunning()) {
+                runCatching { DaemonManager.getStatusSnapshot() }.getOrNull()
             } else {
-                val result = DaemonManager.getStatusJson()
-                result.success && runCatching {
-                    JSONObject(result.output).optString("BackendState") == "Running"
-                }.getOrDefault(false)
+                null
             }
+            val connected = status?.backendState == "Running"
 
             runOnUiThread {
                 queryingConnection = false
@@ -126,15 +123,22 @@ class MainActivity : AppCompatActivity() {
                 syncingSwitch = true
                 switchConnection.isChecked = connected
                 syncingSwitch = false
-                applyConnectionStateText(connected)
+                applyConnectionStateText(connected, status?.backendState.orEmpty())
             }
         }.start()
     }
 
-    private fun applyConnectionStateText(connected: Boolean) {
-        textConnectionState.text = getString(
-            if (connected) R.string.state_connected else R.string.state_disconnected
-        )
+    private fun applyConnectionStateText(connected: Boolean, backendState: String = "") {
+        // 连接/断开执行期间保留“连接中/断开中”中间态，避免轮询把文案覆盖回去。
+        if (togglingConnection) return
+        val text = when (backendState) {
+            "NeedsLogin", "NoState" -> getString(R.string.state_needs_login)
+            "NeedsMachineAuth" -> getString(R.string.state_needs_machine_auth)
+            else -> getString(
+                if (connected) R.string.state_connected else R.string.state_disconnected
+            )
+        }
+        textConnectionState.text = text
         textConnectionState.setTextColor(
             ContextCompat.getColor(
                 this,
@@ -150,19 +154,31 @@ class MainActivity : AppCompatActivity() {
         if (togglingConnection) return
         togglingConnection = true
         switchConnection.isEnabled = false
+        textConnectionState.text = getString(
+            if (connect) R.string.state_connecting else R.string.state_disconnecting
+        )
 
         val appContext = applicationContext
         val useProxy = PreferenceManager.getDefaultSharedPreferences(appContext)
             .getBoolean("use_proxy", false)
 
         Thread {
+            var openLoginOptions = false
             val success = if (connect) {
                 if (!DaemonManager.isRunning()) {
                     DaemonManager.startDaemon(appContext, useProxy)
                 }
-                val result = DaemonManager.tailscaleUp()
-                LogCollector.log("tailscale up：${result.output.ifBlank { result.error }}", "app")
-                result.success
+                val status = runCatching { DaemonManager.getStatusSnapshot() }.getOrNull()
+                if (status?.needsLogin == true) {
+                    openLoginOptions = true
+                    true
+                } else if (status == null) {
+                    false
+                } else {
+                    val result = DaemonManager.tailscaleUp(appContext)
+                    LogCollector.log("tailscale up：${result.error}", "app")
+                    result.success
+                }
             } else {
                 val result = DaemonManager.tailscaleDown()
                 LogCollector.log("tailscale down：${result.output.ifBlank { result.error }}", "app")
@@ -172,13 +188,21 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 togglingConnection = false
                 switchConnection.isEnabled = true
-                Toast.makeText(
-                    this,
-                    if (success) R.string.toast_see_log else R.string.toast_op_failed,
-                    Toast.LENGTH_SHORT
-                ).show()
+                if (openLoginOptions) {
+                    syncingSwitch = true
+                    switchConnection.isChecked = false
+                    syncingSwitch = false
+                    Toast.makeText(this, R.string.open_login_options, Toast.LENGTH_SHORT).show()
+                    navController.navigate(R.id.navigation_up_options)
+                } else {
+                    Toast.makeText(
+                        this,
+                        if (success) R.string.toast_see_log else R.string.toast_op_failed,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
                 refreshConnectionState()
-                refreshVisibleFragment()
+                if (!openLoginOptions) refreshVisibleFragment()
             }
         }.start()
     }

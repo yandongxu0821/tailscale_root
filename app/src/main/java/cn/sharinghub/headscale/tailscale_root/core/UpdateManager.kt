@@ -17,6 +17,7 @@ object UpdateManager {
 
     private const val VERSION_ENDPOINT = "https://pkgs.tailscale.com/stable/?mode=json"
     private const val DOWNLOAD_BASE = "https://pkgs.tailscale.com/stable/"
+    private const val PREF_SKIP_AUTO_INSTALL = "skip_binary_auto_install"
 
     data class Result(val success: Boolean, val message: String)
 
@@ -287,6 +288,7 @@ object UpdateManager {
                 versionEquals(local.tailscale, remote) &&
                 versionEquals(local.tailscaled, remote)
             ) {
+                setAutoInstallSkipped(context, false)
                 return Result(true, "已是最新版本：$remote")
             }
 
@@ -350,6 +352,7 @@ object UpdateManager {
             }
 
             val message = if (freshInstall) "安装成功：$remote" else "更新成功：$remote"
+            setAutoInstallSkipped(context, false)
             LogCollector.log(message)
             return Result(true, message)
         } catch (e: Exception) {
@@ -380,5 +383,38 @@ object UpdateManager {
         BinaryInstaller.removeInstalled()
         LogCollector.log("首次安装失败，已清理不完整的二进制")
         return true
+    }
+
+    /** 用户手动清除部署后，冷启动不再自动安装。 */
+    fun isAutoInstallSkipped(context: Context): Boolean =
+        PreferenceManager.getDefaultSharedPreferences(context)
+            .getBoolean(PREF_SKIP_AUTO_INSTALL, false)
+
+    private fun setAutoInstallSkipped(context: Context, skipped: Boolean) {
+        PreferenceManager.getDefaultSharedPreferences(context)
+            .edit()
+            .putBoolean(PREF_SKIP_AUTO_INSTALL, skipped)
+            .apply()
+    }
+
+    /**
+     * 清除本地部署：停止守护进程，删除二进制、状态、日志、UpConfig 与下载缓存，
+     * 并标记跳过后续冷启动的自动安装；再次部署需手动点「安装 / 更新」。
+     */
+    @Synchronized
+    fun uninstallLocal(context: Context): Result {
+        DaemonManager.stopDaemon()
+        val binariesRemoved = BinaryInstaller.removeAll()
+        File(context.filesDir, "tailscale").deleteRecursively()
+        context.cacheDir.listFiles()
+            ?.filter { it.name.startsWith("tailscale_update_") }
+            ?.forEach { it.deleteRecursively() }
+        setAutoInstallSkipped(context, true)
+        LogCollector.log("已清除本地部署：二进制删除=${if (binariesRemoved) "成功" else "失败"}")
+        return if (binariesRemoved) {
+            Result(true, "二进制、状态、日志与配置已清除")
+        } else {
+            Result(false, "二进制删除失败，请检查 root 权限")
+        }
     }
 }

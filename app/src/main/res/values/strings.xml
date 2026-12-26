@@ -13,7 +13,11 @@
     <string name="action_clear">清空日志</string>
     <string name="action_copy">复制</string>
     <string name="state_connected">已连接</string>
+    <string name="state_connecting">连接中…</string>
+    <string name="state_disconnecting">断开中…</string>
     <string name="state_disconnected">未连接</string>
+    <string name="state_needs_login">等待登录</string>
+    <string name="state_needs_machine_auth">等待设备批准</string>
     <string name="label_tailscale_ip">Tailscale IP</string>
     <string name="label_hostname">主机名</string>
     <string name="label_status">状态</string>
@@ -72,6 +76,8 @@
     <string name="text_binary_version">tailscale：%1$s · tailscaled：%2$s</string>
     <string name="text_binary_not_installed">当前版本：未安装</string>
     <string name="text_binary_version_unknown">当前版本：未知</string>
+    <string name="text_deploy_cleanup">清除部署</string>
+    <string name="deploy_cleanup_confirm">将停止守护进程，并删除 /data/local/tailscale 下的二进制、状态与日志，以及本地 UpConfig 和下载缓存。清除后冷启动不会自动重新安装，需要手动点「安装 / 更新」重新部署。确定继续？</string>
     <string name="text_connect">连接 Tailscale</string>
     <string name="text_connect_desc">执行 tailscale up，建立网络连接</string>
     <string name="text_disconnect">断开连接</string>
@@ -147,8 +153,8 @@
     <string name="auto_dark_mode">跟随系统深色模式</string>
     <string name="auto_dark_mode_desc">的深色模式设置</string>
 
-    <!-- tailscale up 参数配置 -->
-    <string name="up_options">tailscale up 参数配置</string>
+    <!-- 登录与节点配置 -->
+    <string name="up_options">登录与节点配置</string>
     <string name="net_options">网络参数配置</string>
     <string name="dns_accept_dns">接受 DNS (accept-dns)</string>
     <string name="accept_risk">接受风险 (accept-risk)</string>
@@ -156,29 +162,52 @@
     <string name="advertise_connector">发布连接器 (advertise-connector)</string>
     <string name="advertise_exit_node">发布为出口节点 (advertise-exit-node)</string>
     <string name="exit_node_allow_lan_access">出口节点允许局域网访问 (exit-node-allow-lan-access)</string>
-    <string name="force_reauth">强制重新认证 (force-reauth)</string>
-    <string name="json_json">JSON 输出 (json)</string>
-    <string name="qr">显示二维码 (qr)</string>
-    <string name="reset">重置 (reset)</string>
+    <string name="force_reauth">强制重新认证</string>
+    <string name="reset_config">恢复默认配置并提交</string>
     <string name="shields_up">屏蔽所有入站连接 (shields-up)</string>
     <string name="ssh_ssh">启用 SSH (ssh)</string>
     <string name="advertise_routes">发布路由 (advertise-routes)</string>
     <string name="advertise_tags">标签 (advertise-tags)</string>
-    <string name="auth_key">认证密钥 (auth-key)</string>
+    <string name="auth_key">认证密钥（可选，留空则浏览器/扫码登录）</string>
     <string name="exit_node">使用出口节点 (exit-node)</string>
     <string name="hostname">主机名 (hostname)</string>
     <string name="login_server">控制服务器 (login-server)</string>
-    <string name="timeout">超时 (timeout)</string>
+    <string name="timeout">登录/执行超时（秒）</string>
     <string name="text_auth">认证与登录</string>
     <string name="text_connection">连接配置</string>
     <string name="text_routes">路由与出口节点</string>
-    <string name="text_advanced">高级与调试</string>
-    <string name="text_execute">执行 tailscale up</string>
+    <string name="text_advanced">高级</string>
+    <string name="text_execute">提交配置并连接</string>
     <string name="up_result_hint">执行结果将在这里显示</string>
-    <string name="up_running">执行中…</string>
-    <string name="up_success">执行成功</string>
+    <string name="up_running">正在提交配置并等待连接…</string>
+    <string name="up_success">连接与配置提交成功</string>
     <string name="up_failed">执行失败</string>
-    <string name="up_executed">tailscale up 已执行</string>
+    <string name="auth_required">需要完成 Tailscale 认证</string>
+    <string name="auth_qr_description">Tailscale 认证二维码</string>
+    <string name="open_browser">浏览器打开</string>
+    <string name="ascii_qr_hint">需要终端 ASCII 二维码时，可自行在 root shell 执行 tailscale up --qr</string>
+    <string name="cancel_login">取消本次登录</string>
+    <string name="config_loading">正在读取当前配置…</string>
+    <string name="config_load_failed">读取配置失败：%1$s\n请先启动守护进程，修复后重进本页。</string>
+    <string name="config_not_ready">当前配置尚未读取成功，不能提交</string>
+    <string name="login_state_format">状态：%1$s</string>
+    <string name="login_identity_format">节点：%1$s · Tailnet：%2$s</string>
+    <string name="login_waiting_auth">等待浏览器或扫码完成认证…</string>
+    <string name="login_waiting_machine_auth">账号认证已完成，等待管理员在控制台批准设备</string>
+    <string name="login_running">节点已进入 Running</string>
+    <string name="login_cancelled">本次登录已取消</string>
+    <string name="login_elapsed">已用时 %1$d 秒</string>
+    <string name="login_url_copied">认证链接已复制</string>
+    <string name="browser_not_found">未找到可打开认证链接的浏览器</string>
+    <string name="force_reauth_confirm">强制重新认证会使当前节点重新登录，是否继续？</string>
+    <string name="reset_config_confirm">这会恢复 Tailscale 默认配置并立即提交，是否继续？</string>
+    <string name="action_confirm">继续</string>
+    <string name="action_cancel">取消</string>
+    <string name="auth_key_failed">认证密钥登录失败，请检查密钥；也可清空密钥后改用浏览器或扫码。</string>
+    <string name="invalid_timeout">超时时间必须是大于 0 的整数秒数</string>
+    <string name="exit_lan_requires_exit_node">允许局域网访问前，请先填写出口节点</string>
+    <string name="auth_url_unavailable">控制面尚未返回认证链接，请检查网关、DNS、代理和控制服务器</string>
+    <string name="open_login_options">需要先完成登录，请填写节点配置并提交</string>
 
     <!-- 分享接收 -->
     <string name="share_title">发送到 Taildrop</string>

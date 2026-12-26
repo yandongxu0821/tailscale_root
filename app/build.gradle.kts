@@ -14,8 +14,8 @@ android {
         minSdk = 17
         // noinspection ExpiredTargetSdkVersion
         targetSdk = 22
-        versionCode = 15
-        versionName = "2.0"
+        versionCode = 16
+        versionName = "2.1-beta1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -72,6 +72,7 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.recyclerview)
     implementation(libs.androidx.navigation.fragment.ktx)
+    implementation(libs.zxing.core)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

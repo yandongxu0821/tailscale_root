@@ -52,6 +52,9 @@ object LogCollector {
 
     /** daemon 行时间戳：2026/11/30 12:00:00 */
     private val DAEMON_TIME = Regex("""^(\d{4})/(\d{2})/(\d{2}) (\d{2}:\d{2}:\d{2})""")
+    private val AUTH_URL_JSON = Regex("""("AuthURL"\s*:\s*")[^"]*(")""")
+    private val AUTH_URL_TEXT = Regex("""(https?://\S*/a/)[^\s"'<>]+""")
+    private val AUTH_KEY_ARG = Regex("""(--auth-?key=)[^\s]+""")
     private val timeFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
     private val writeCount = AtomicInteger(0)
 
@@ -100,7 +103,10 @@ object LogCollector {
 
     private fun buildLine(msg: String, tag: String): String {
         val timestamp = synchronized(timeFormat) { timeFormat.format(Date()) }
-        val escaped = msg.replace("\r", " ").replace("\n", "\\n")
+        val redacted = AUTH_URL_JSON.replace(msg, "$1<redacted>$2")
+            .let { AUTH_URL_TEXT.replace(it, "$1<redacted>") }
+            .let { AUTH_KEY_ARG.replace(it, "$1<redacted>") }
+        val escaped = redacted.replace("\r", " ").replace("\n", "\\n")
         return "[$timestamp][$tag] $escaped"
     }
 

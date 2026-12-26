@@ -145,11 +145,24 @@
                 <androidx.appcompat.widget.AppCompatButton
                     android:id="@+id/btn_binaryupdate"
                     style="@style/Widget.TailscaleRoot.Button.Outline"
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
                     android:layout_height="wrap_content"
                     android:drawablePadding="6dp"
                     android:text="@string/text_binary_update"
                     app:drawableStartCompat="@drawable/ic_refresh"
+                    app:drawableTint="@color/brand_primary" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_deploy_cleanup"
+                    style="@style/Widget.TailscaleRoot.Button.Outline"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:drawablePadding="6dp"
+                    android:text="@string/text_deploy_cleanup"
+                    app:drawableStartCompat="@drawable/ic_delete"
                     app:drawableTint="@color/brand_primary" />
 
             </LinearLayout>

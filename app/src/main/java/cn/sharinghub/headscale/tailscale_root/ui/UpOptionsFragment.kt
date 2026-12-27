@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.widget.ArrayAdapter
 import android.widget.CompoundButton
 import android.widget.ImageView
 import android.widget.TextView
@@ -19,6 +20,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.AppCompatButton
 import androidx.appcompat.widget.AppCompatEditText
+import androidx.appcompat.widget.AppCompatSpinner
 import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.Fragment
 import cn.sharinghub.headscale.tailscale_root.R
@@ -45,7 +47,7 @@ class UpOptionsFragment : Fragment(R.layout.fragment_up_options) {
     private lateinit var textResult: TextView
     private lateinit var textElapsed: TextView
     private lateinit var textLoginState: TextView
-    private lateinit var textNodeIdentity: TextView
+    private lateinit var spinnerExitNode: AppCompatSpinner
     private lateinit var authUrlPanel: View
     private lateinit var textAuthUrl: TextView
     private lateinit var imageAuthQr: ImageView
@@ -56,6 +58,8 @@ class UpOptionsFragment : Fragment(R.layout.fragment_up_options) {
     private var displayCommand = ""
     private var runStartedAt = 0L
     private var lastUpError = ""
+    /** 下拉项与 exit-node 取值一一对应，索引 0 固定为“不使用”。 */
+    private var exitNodeIps: List<String> = listOf("")
 
     @Volatile private var running = false
     @Volatile private var cancelRequested = false
@@ -85,7 +89,7 @@ class UpOptionsFragment : Fragment(R.layout.fragment_up_options) {
         textResult = view.findViewById(R.id.text_up_result)
         textElapsed = view.findViewById(R.id.text_up_elapsed)
         textLoginState = view.findViewById(R.id.text_login_state)
-        textNodeIdentity = view.findViewById(R.id.text_node_identity)
+        spinnerExitNode = view.findViewById(R.id.spinner_exit_node)
         authUrlPanel = view.findViewById(R.id.layout_auth_url)
         textAuthUrl = view.findViewById(R.id.text_auth_url)
         imageAuthQr = view.findViewById(R.id.image_auth_qr)
@@ -126,6 +130,10 @@ class UpOptionsFragment : Fragment(R.layout.fragment_up_options) {
                 if (!viewActive || !isAdded || running) return@runOnUiThread
                 lastBackendState = status.backendState
                 showStatus(status, showAuth = false)
+                bindExitNodeOptions(
+                    status,
+                    exitNodeIps.getOrNull(spinnerExitNode.selectedItemPosition).orEmpty(),
+                )
             }
         }.start()
     }
@@ -154,6 +162,7 @@ class UpOptionsFragment : Fragment(R.layout.fragment_up_options) {
                 } else {
                     currentConfig = config
                     applyConfig(config)
+                    bindExitNodeOptions(status, config.exitNode)
                     setInputsEnabled(true)
                 }
             }
@@ -164,7 +173,6 @@ class UpOptionsFragment : Fragment(R.layout.fragment_up_options) {
         val view = requireView()
         view.findViewById<AppCompatEditText>(R.id.edit_login_server).setText(config.controlUrl)
         view.findViewById<AppCompatEditText>(R.id.edit_hostname).setText(config.hostname)
-        view.findViewById<AppCompatEditText>(R.id.edit_exit_node).setText(config.exitNode)
         view.findViewById<AppCompatEditText>(R.id.edit_advertise_routes).setText(
             config.advertiseRoutes.joinToString(","),
         )
@@ -203,11 +211,35 @@ class UpOptionsFragment : Fragment(R.layout.fragment_up_options) {
         startRun(config, timeout, forceReauth = forceReauth)
     }
 
-    private fun configFromForm(base: UpConfig): UpConfig? {
-        val view = requireView()
+    /** 出口节点下拉：只列已通告 ExitNodeOption 的节点，保留当前配置值以免丢失。 */
+    private fun bindExitNodeOptions(status: TailscaleStatus?, selectedIp: String) {
+        if (!viewActive) return
+        val ips = mutableListOf("")
+        val labels = mutableListOf(getString(R.string.exit_node_none))
+        status?.exitNodes.orEmpty().forEach { peer ->
+            if (peer.ip.isBlank() || ips.contains(peer.ip)) return@forEach
+            ips += peer.ip
+            labels += if (peer.hostname == peer.ip) peer.ip else "${peer.hostname} · ${peer.ip}"
+        }
+        if (selectedIp.isNotBlank() && !ips.contains(selectedIp)) {
+            ips += selectedIp
+            labels += getString(R.string.exit_node_unadvertised, selectedIp)
+        }
+        exitNodeIps = ips
+        val adapter = ArrayAdapter(
+            requireContext(),
+            android.R.layout.simple_spinner_item,
+            labels,
+        )
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        spinnerExitNode.adapter = adapter
+        spinnerExitNode.setSelection(ips.indexOf(selectedIp).coerceAtLeast(0), false)
+    }
+
+    private fun configFromForm(base: UpConfig): UpConfig? {        val view = requireView()
         fun checked(id: Int) = view.findViewById<CompoundButton>(id).isChecked
         fun text(id: Int) = view.findViewById<AppCompatEditText>(id).text?.toString()?.trim().orEmpty()
-        val exitNode = text(R.id.edit_exit_node)
+        val exitNode = exitNodeIps.getOrNull(spinnerExitNode.selectedItemPosition).orEmpty()
         val allowLan = checked(R.id.check_exit_node_lan)
         if (allowLan && exitNode.isBlank()) {
             textResult.text = getString(R.string.exit_lan_requires_exit_node)
@@ -259,7 +291,8 @@ class UpOptionsFragment : Fragment(R.layout.fragment_up_options) {
         btnCancel.visibility = View.VISIBLE
         btnCancel.isEnabled = true
         textLoginState.text = getString(R.string.up_running)
-        textResult.text = getString(R.string.up_running) + "\n最终命令：$displayCommand"
+        textResult.text = getString(R.string.up_running) +
+            getString(R.string.up_result_command, displayCommand)
         handler.post(elapsedTask)
 
         Thread {
@@ -330,11 +363,6 @@ class UpOptionsFragment : Fragment(R.layout.fragment_up_options) {
             "NeedsMachineAuth" -> getString(R.string.login_waiting_machine_auth)
             else -> getString(R.string.login_state_format, status.backendState)
         }
-        textNodeIdentity.text = getString(
-            R.string.login_identity_format,
-            status.hostname.ifBlank { getString(R.string.value_placeholder) },
-            status.tailnetName.ifBlank { getString(R.string.value_placeholder) },
-        )
         if (showAuth && status.authUrl.isNotBlank()) showAuthUrl(status.authUrl)
         if (status.backendState == "NeedsLogin" && status.authUrl.isNotBlank()) {
             textLoginState.text = getString(R.string.login_waiting_auth)
@@ -370,20 +398,22 @@ class UpOptionsFragment : Fragment(R.layout.fragment_up_options) {
             val error = result.error.ifBlank { lastUpError }
             textResult.text = buildString {
                 append(title)
-                append("\n状态：")
-                append(lastBackendState.ifBlank { getString(R.string.value_placeholder) })
-                append("\n退出码：")
-                append(result.exitCode?.toString() ?: getString(R.string.value_placeholder))
+                append(getString(
+                    R.string.up_result_state,
+                    lastBackendState.ifBlank { getString(R.string.value_placeholder) },
+                ))
+                append(getString(
+                    R.string.up_result_exit_code,
+                    result.exitCode?.toString() ?: getString(R.string.value_placeholder),
+                ))
                 if (error.isNotBlank()) {
-                    append("\n错误：")
-                    append(error)
+                    append(getString(R.string.up_result_error, error))
                 }
                 if (usedAuthKey && !succeeded && !waitingMachineAuth && !cancelRequested) {
                     append('\n')
                     append(getString(R.string.auth_key_failed))
                 }
-                append("\n最终命令：")
-                append(displayCommand)
+                append(getString(R.string.up_result_command, displayCommand))
             }
             textLoginState.text = title
             if (succeeded) loadCurrentConfig()
@@ -462,7 +492,7 @@ class UpOptionsFragment : Fragment(R.layout.fragment_up_options) {
         if (!viewActive) return
         val ids = intArrayOf(
             R.id.edit_login_server, R.id.edit_auth_key, R.id.edit_hostname,
-            R.id.edit_exit_node, R.id.edit_advertise_routes, R.id.edit_advertise_tags,
+            R.id.spinner_exit_node, R.id.edit_advertise_routes, R.id.edit_advertise_tags,
             R.id.edit_timeout, R.id.check_accept_dns, R.id.check_accept_routes,
             R.id.check_accept_risk, R.id.check_advertise_connector,
             R.id.check_advertise_exit_node, R.id.check_exit_node_lan,

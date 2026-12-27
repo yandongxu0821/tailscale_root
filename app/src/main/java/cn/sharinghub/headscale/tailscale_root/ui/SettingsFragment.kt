@@ -4,9 +4,12 @@ import android.os.Bundle
 import android.preference.PreferenceManager
 import android.view.View
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.edit
+import androidx.core.os.LocaleListCompat
 import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.findNavController
 import cn.sharinghub.headscale.tailscale_root.R
@@ -37,6 +40,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
 
     // 应用
     private lateinit var textAppVersion: TextView
+    private lateinit var textLanguageValue: TextView
     private lateinit var switchDarkMode: SwitchCompat
     private lateinit var switchAutoDarkMode: SwitchCompat
     private var syncingDarkSwitch = false
@@ -57,6 +61,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         switchAutoConfigGateway = view.findViewById(R.id.switch_auto_config_gateway)
         switchLogAutoClean = view.findViewById(R.id.switch_log_auto_clean)
         textAppVersion = view.findViewById(R.id.text_app_version)
+        textLanguageValue = view.findViewById(R.id.text_language_value)
         switchDarkMode = view.findViewById(R.id.switch_dark_mode)
         switchAutoDarkMode = view.findViewById(R.id.switch_auto_dark_mode)
 
@@ -95,6 +100,11 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                     .edit { putString("http_proxy_url", url) }
                 LogCollector.log("HTTP 代理地址已保存: ${if (url.isBlank()) "(空)" else url}", "app")
             }
+        }
+
+        // 应用语言
+        view.findViewById<View>(R.id.row_language).setOnClickListener {
+            showLanguageDialog()
         }
 
         // 优先 WiFi 网络
@@ -253,6 +263,38 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         val code = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P)
             pkgInfo.longVersionCode.toInt() else pkgInfo.versionCode
         textAppVersion.text = getString(R.string.app_version_format, version, code)
+        updateLanguageSummary()
+    }
+
+    private fun showLanguageDialog() {
+        val selected = selectedLanguageIndex()
+        AlertDialog.Builder(requireContext())
+            .setTitle(R.string.language)
+            .setSingleChoiceItems(R.array.language_options, selected) { dialog, which ->
+                dialog.dismiss()
+                if (which == selected) return@setSingleChoiceItems
+                val locales = when (which) {
+                    1 -> LocaleListCompat.forLanguageTags("zh-CN")
+                    2 -> LocaleListCompat.forLanguageTags("en")
+                    else -> LocaleListCompat.getEmptyLocaleList()
+                }
+                AppCompatDelegate.setApplicationLocales(locales)
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
+    }
+
+    private fun updateLanguageSummary() {
+        textLanguageValue.text = resources.getStringArray(R.array.language_options)[selectedLanguageIndex()]
+    }
+
+    private fun selectedLanguageIndex(): Int {
+        val tags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
+        return when {
+            tags.startsWith("zh") -> 1
+            tags.startsWith("en") -> 2
+            else -> 0
+        }
     }
 
     /**

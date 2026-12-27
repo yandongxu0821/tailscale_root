@@ -27,11 +27,15 @@ data class UpConfig(
     val operator: String = "",
 )
 
+/** 可作为出口节点的已通告节点（来自 status --json 的 Peer.ExitNodeOption）。 */
+data class ExitNodePeer(val ip: String, val hostname: String)
+
 data class TailscaleStatus(
     val backendState: String,
     val authUrl: String = "",
     val hostname: String = "",
     val tailnetName: String = "",
+    val exitNodes: List<ExitNodePeer> = emptyList(),
 ) {
     val needsLogin: Boolean
         get() = backendState == "NeedsLogin" || backendState == "NeedsMachineAuth" ||
@@ -51,7 +55,25 @@ data class TailscaleStatus(
                     self?.optString("DNSName").orEmpty().trimEnd('.')
                 },
                 tailnetName = json.optJSONObject("CurrentTailnet")?.optString("Name").orEmpty(),
+                exitNodes = parseExitNodes(json.optJSONObject("Peer")),
             )
+        }
+
+        /** 只保留 ExitNodeOption=true 的节点，IP 用于 --exit-node。 */
+        private fun parseExitNodes(peers: JSONObject?): List<ExitNodePeer> {
+            if (peers == null) return emptyList()
+            val result = mutableListOf<ExitNodePeer>()
+            for (key in peers.keys()) {
+                val peer = peers.optJSONObject(key) ?: continue
+                if (!peer.optBoolean("ExitNodeOption", false)) continue
+                val ip = peer.optJSONArray("TailscaleIPs")?.optString(0).orEmpty()
+                if (ip.isBlank()) continue
+                val hostname = peer.optString("HostName").ifBlank {
+                    peer.optString("DNSName").orEmpty().trimEnd('.')
+                }.ifBlank { ip }
+                if (result.none { it.ip == ip }) result += ExitNodePeer(ip, hostname)
+            }
+            return result.sortedBy { it.hostname.lowercase() }
         }
     }
 }

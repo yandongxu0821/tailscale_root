@@ -28,10 +28,7 @@
             style="@style/Widget.TailscaleRoot.Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:paddingBottom="12dp">
+            android:layout_marginTop="8dp">
 
             <!-- 检查更新使用代理 -->
             <LinearLayout
@@ -40,6 +37,8 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingTop="16dp"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
                 android:paddingBottom="16dp">
 
                 <ImageView
@@ -81,7 +80,7 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:layout_marginStart="32dp"
+                android:layout_marginStart="48dp"
                 android:background="@color/app_outline" />
 
             <!-- 使用 SOCKS5 代理（开关：决定走 SOCKS5 还是 HTTP） -->
@@ -91,6 +90,8 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingTop="16dp"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
                 android:paddingBottom="16dp">
 
                 <ImageView
@@ -129,6 +130,12 @@
 
             </LinearLayout>
 
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="16dp"
+                android:background="@color/app_outline" />
+
             <!-- SOCKS5 代理 URL -->
             <LinearLayout
                 android:id="@+id/group_socks5_proxy"
@@ -136,12 +143,9 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:paddingTop="0dp"
-                android:paddingBottom="4dp">
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/app_outline" />
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="16dp">
 
                 <TextView
                     android:layout_width="match_parent"
@@ -171,12 +175,9 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:paddingTop="0dp"
-                android:paddingBottom="4dp">
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/app_outline" />
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="16dp">
 
                 <TextView
                     android:layout_width="match_parent"
@@ -285,7 +286,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginStart="16dp"
-                android:layout_marginEnd="16dp"
+                android:layout_marginEnd="0dp"
                 android:background="@color/app_outline" />
 
             <!-- IPv4 转发 -->
@@ -336,7 +337,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginStart="48dp"
-                android:layout_marginEnd="16dp"
+                android:layout_marginEnd="0dp"
                 android:background="@color/app_outline" />
 
             <!-- IPv6 转发 -->
@@ -387,7 +388,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginStart="48dp"
-                android:layout_marginEnd="16dp"
+                android:layout_marginEnd="0dp"
                 android:background="@color/app_outline" />
 
             <!-- DNS 追加 -->
@@ -487,7 +488,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginStart="48dp"
-                android:layout_marginEnd="16dp"
+                android:layout_marginEnd="0dp"
                 android:background="@color/app_outline" />
 
             <LinearLayout
@@ -537,7 +538,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginStart="48dp"
-                android:layout_marginEnd="16dp"
+                android:layout_marginEnd="0dp"
                 android:background="@color/app_outline" />
 
             <!-- 日志自动清理 -->
@@ -588,7 +589,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginStart="48dp"
-                android:layout_marginEnd="16dp"
+                android:layout_marginEnd="0dp"
                 android:background="@color/app_outline" />
 
             <!-- 进入优先 WiFi 网络设置 -->
@@ -657,6 +658,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp">
 
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -698,7 +700,63 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginStart="48dp"
-                android:layout_marginEnd="16dp"
+                android:layout_marginEnd="0dp"
+                android:background="@color/app_outline" />
+
+
+            <LinearLayout
+                android:id="@+id/row_language"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="16dp">
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:contentDescription="@string/language"
+                    app:srcCompat="@drawable/ic_language"
+                    app:tint="@color/app_on_surface_variant" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/language"
+                        android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
+
+                    <TextView
+                        android:id="@+id/text_language_value"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textAppearance="@style/TextAppearance.TailscaleRoot.RowSubtitleGray" />
+
+                </LinearLayout>
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:contentDescription="@string/language"
+                    app:srcCompat="@drawable/ic_chevron_right"
+                    app:tint="@color/app_on_surface_variant" />
+
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="48dp"
+                android:layout_marginEnd="0dp"
                 android:background="@color/app_outline" />
 
             <!-- 深色模式 -->
@@ -749,7 +807,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginStart="48dp"
-                android:layout_marginEnd="16dp"
+                android:layout_marginEnd="0dp"
                 android:background="@color/app_outline" />
 
             <!-- 自动深色模式 -->

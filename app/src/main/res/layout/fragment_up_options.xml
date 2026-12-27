@@ -31,19 +31,13 @@
                 android:layout_height="wrap_content"
                 android:text="@string/loading"
                 android:textAppearance="@style/TextAppearance.TailscaleRoot.CardTitle" />
-
-            <TextView
-                android:id="@+id/text_node_identity"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowSubtitle" />
         </LinearLayout>
 
         <!-- 认证与登录 -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
             android:layout_marginStart="4dp"
             android:text="@string/text_auth"
             android:textAppearance="@style/TextAppearance.TailscaleRoot.SectionLabel" />
@@ -235,14 +229,21 @@
                 android:text="@string/advertise_exit_node"
                 android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
 
-            <androidx.appcompat.widget.AppCompatEditText
-                android:id="@+id/edit_exit_node"
-                style="@style/Widget.TailscaleRoot.Input"
+            <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:hint="@string/exit_node"
-                android:inputType="text"
-                android:maxLines="1" />
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
+                android:text="@string/exit_node_list_label"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
+
+            <androidx.appcompat.widget.AppCompatSpinner
+                android:id="@+id/spinner_exit_node"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp" />
 
             <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/check_exit_node_lan"

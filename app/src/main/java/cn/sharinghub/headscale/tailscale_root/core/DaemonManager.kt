@@ -7,7 +7,9 @@ import cn.sharinghub.headscale.tailscale_root.util.LogCollector
 object DaemonManager {
 
     const val BINARY_PATH = "/data/local/tailscale"
-    private const val STATE_PATH = "/data/local/tailscale/state.json"
+    /** 状态单独放子目录：tailscaled 会把自己的状态目录改成 0700，放子目录可避免影响安装目录的 0755。 */
+    private const val STATE_DIR = "/data/local/tailscale/state"
+    private const val STATE_PATH = "$STATE_DIR/state.json"
     private const val SOCKET_PATH = "/data/local/tailscale/tailscaled.sock"
     private const val PORT = 41641
 
@@ -29,15 +31,24 @@ object DaemonManager {
                 "mkdir -p /dev/net",
                 "ln -sf /dev/tun /dev/net/tun",
                 "rm -f $SOCKET_PATH",
+                "mkdir -p $STATE_DIR",
+                "chmod 0755 $STATE_DIR",
+                // 旧版本把 state.json 直接放在安装目录，首次启动时迁移到子目录
+                "if [ -f /data/local/tailscale/state.json ] && [ ! -f $STATE_PATH ]; then mv -f /data/local/tailscale/state.json $STATE_PATH; fi",
                 "chmod 755 ${BinaryInstaller.getTailscaledPath()}",
                 "chmod 755 ${BinaryInstaller.getTailscalePath()}"
             ))
+            // 安装目录固定 0755、二进制 0755，其他应用可遍历目录调用 CLI
+            BinaryInstaller.ensurePermissions()
 
             // 构造 tailscaled 命令行。
             // tailscaled 本身没有 --logfile 参数，全部日志靠 shell 重定向落盘。
+            // --statedir 提供 Taildrop 的存储目录，缺少时接收文件会报
+            // “Taildrop disabled; no storage directory”。
             val tailscaleCmd = "${BinaryInstaller.getTailscaledPath()} " +
                     "--tun=tailscale0 " +
                     "--state=$STATE_PATH " +
+                    "--statedir=$STATE_DIR " +
                     "--socket=$SOCKET_PATH " +
                     "--port=$PORT"
 
@@ -75,7 +86,7 @@ object DaemonManager {
             // 日志文件路径（daemon 独立文件；UI 读取时与应用日志按时间合并）
             val logPath = LogCollector.DAEMON_LOG_PATH
 
-            // 用户要求：每次启动 tailscaled 之前清空旧的 daemon 日志
+            // 每次启动 tailscaled 之前清空旧的 daemon 日志
             LogCollector.clearDaemonLog()
 
             // shell 重定向：tailscaled 的 stdout+stderr 全部追加到日志文件

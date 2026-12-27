@@ -62,12 +62,23 @@ object BinaryInstaller {
         return ok
     }
 
+    /** 保持安装目录 0755、二进制 0755，便于其他应用遍历目录并调用 tailscale CLI。 */
+    fun ensurePermissions() {
+        RootShell.exec(
+            "mkdir -p $INSTALL_PATH; " +
+                "chmod 0755 $INSTALL_PATH; " +
+                "chmod 0755 ${getTailscalePath()} ${getTailscaledPath()} 2>/dev/null; " +
+                "stat -c '%a %n' $INSTALL_PATH 2>/dev/null || true"
+        )
+    }
+
     /** 用暂存目录中的新二进制原子替换正式文件（同分区 mv rename）。 */
     fun commitStaged(): Boolean {
         val cmds = listOf(
             "mv -f ${stagingTailscalePath()} ${getTailscalePath()}",
             "mv -f ${stagingTailscaledPath()} ${getTailscaledPath()}",
-            "chmod 755 ${getTailscalePath()} ${getTailscaledPath()}",
+            "chmod 0755 $INSTALL_PATH",
+            "chmod 0755 ${getTailscalePath()} ${getTailscaledPath()}",
             "[ -x ${getTailscalePath()} ] && [ -x ${getTailscaledPath()} ] && echo COMMITTED"
         )
         val res = RootShell.exec(cmds)
@@ -85,7 +96,8 @@ object BinaryInstaller {
             "cp -p ${backupTailscalePath()} $stagedTailscale && cp -p ${backupTailscaledPath()} $stagedTailscaled",
             "mv -f $stagedTailscale ${getTailscalePath()}",
             "mv -f $stagedTailscaled ${getTailscaledPath()}",
-            "chmod 755 ${getTailscalePath()} ${getTailscaledPath()}",
+            "chmod 0755 $INSTALL_PATH",
+            "chmod 0755 ${getTailscalePath()} ${getTailscaledPath()}",
             "[ -x ${getTailscalePath()} ] && [ -x ${getTailscaledPath()} ] && echo ROLLED_BACK"
         )
         val res = RootShell.exec(cmds)

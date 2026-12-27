@@ -18,8 +18,55 @@ object UpdateManager {
     private const val VERSION_ENDPOINT = "https://pkgs.tailscale.com/stable/?mode=json"
     private const val DOWNLOAD_BASE = "https://pkgs.tailscale.com/stable/"
     private const val PREF_SKIP_AUTO_INSTALL = "skip_binary_auto_install"
+    private const val DOWNLOAD_MAX_ATTEMPTS = 3
 
     data class Result(val success: Boolean, val message: String)
+
+    enum class InstallStage { IDLE, CHECKING, DOWNLOADING, EXTRACTING, REPLACING, VERIFYING, RESTARTING }
+
+    data class InstallProgress(
+        val stage: InstallStage,
+        val downloadedBytes: Long = 0,
+        val totalBytes: Long = 0,
+    ) {
+        val percent: Int
+            get() = if (totalBytes > 0) (downloadedBytes * 100 / totalBytes).toInt().coerceIn(0, 100) else 0
+    }
+
+    /** 安装是否正在执行（含首启自动安装），UI 据此禁用按钮并展示进度。 */
+    @Volatile
+    var installRunning: Boolean = false
+        private set
+
+    @Volatile
+    var lastProgress: InstallProgress = InstallProgress(InstallStage.IDLE)
+        private set
+
+    private val progressListeners = java.util.concurrent.CopyOnWriteArraySet<(InstallProgress) -> Unit>()
+    private var lastDownloadReport = 0L
+
+    fun addProgressListener(listener: (InstallProgress) -> Unit) {
+        progressListeners += listener
+        listener(lastProgress)
+    }
+
+    fun removeProgressListener(listener: (InstallProgress) -> Unit) {
+        progressListeners -= listener
+    }
+
+    private fun reportProgress(stage: InstallStage, downloaded: Long = 0, total: Long = 0) {
+        val progress = InstallProgress(stage, downloaded, total)
+        lastProgress = progress
+        progressListeners.forEach { runCatching { it(progress) } }
+    }
+
+    private fun reportDownloadProgress(downloaded: Long, total: Long) {
+        val now = System.currentTimeMillis()
+        // 下载进度最多每 200ms 刷一次，完成时必发一次
+        if (now - lastDownloadReport < 200 && downloaded != total) return
+        lastDownloadReport = now
+        reportProgress(InstallStage.DOWNLOADING, downloaded, total)
+    }
 
     data class LocalVersions(val tailscale: String?, val tailscaled: String?) {
         val installed: Boolean get() = tailscale != null && tailscaled != null
@@ -145,12 +192,8 @@ object UpdateManager {
      * arm / arm64 / amd64（对应 x86-64）。
      */
     fun detectArch(): String? {
-        val uname = RootShell.exec("uname -m").output
-            .lineSequence().firstOrNull().orEmpty()
-            .trim().lowercase(Locale.ROOT)
-        // armv7l / armv8l 等内核输出统一映射为 Tailscale 的 arm
-        mapArch(uname)?.let { return it }
-
+        // 优先用系统声明的 ABI：模拟器/转译环境里 uname 可能被伪装成 aarch64，
+        // 实际能原生跑的是 x86_64 包，用 ABI 判断更可靠。
         val abis = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             Build.SUPPORTED_ABIS.toList()
         } else {
@@ -160,7 +203,12 @@ object UpdateManager {
         for (abi in abis) {
             mapArch(abi.lowercase(Locale.ROOT))?.let { return it }
         }
-        return null
+
+        val uname = RootShell.exec("uname -m").output
+            .lineSequence().firstOrNull().orEmpty()
+            .trim().lowercase(Locale.ROOT)
+        // armv7l / armv8l 等内核输出统一映射为 Tailscale 的 arm
+        return mapArch(uname)
     }
 
     private fun mapArch(value: String): String? = when (value) {
@@ -170,33 +218,74 @@ object UpdateManager {
         else -> null
     }
 
+    /**
+     * 下载安装包，支持断点续传：未完成的内容保存在 `.part` 文件中，
+     * 失败或中断后下次用 HTTP Range 接着下，最多尝试 3 次。
+     */
     fun downloadTgz(context: Context, url: String, version: String, arch: String): File? {
-        return try {
-            LogCollector.log("开始下载：$url")
-            val conn = openHttpConnection(context, url, 15_000, 30_000)
-
-            if (conn.responseCode != 200) {
-                LogCollector.log("下载失败，HTTP ${conn.responseCode}")
-                return null
-            }
-
-            val tempFile = File(context.cacheDir, "tailscale_update_${version}_${arch}.tgz")
-            conn.inputStream.use { input ->
-                FileOutputStream(tempFile).use { out ->
-                    input.copyTo(out)
-                }
-            }
-            if (tempFile.length() == 0L) {
-                LogCollector.log("下载失败：文件为空")
-                tempFile.delete()
-                return null
-            }
-            LogCollector.log("已下载到 ${tempFile.absolutePath}")
-            tempFile
-        } catch (e: Exception) {
-            LogCollector.log("下载失败：${e.message}")
-            null
+        val finalFile = File(context.cacheDir, "tailscale_update_${version}_${arch}.tgz")
+        val partFile = File(context.cacheDir, "tailscale_update_${version}_${arch}.tgz.part")
+        if (finalFile.isFile && finalFile.length() > 0) {
+            LogCollector.log("复用已下载安装包：${finalFile.absolutePath}")
+            return finalFile
         }
+
+        repeat(DOWNLOAD_MAX_ATTEMPTS) { attempt ->
+            val resumedFrom = if (partFile.isFile) partFile.length() else 0L
+            try {
+                LogCollector.log(
+                    "开始下载：$url（第 ${attempt + 1} 次，已有 $resumedFrom 字节）"
+                )
+                val conn = openHttpConnection(context, url, 15_000, 30_000)
+                if (resumedFrom > 0) conn.setRequestProperty("Range", "bytes=$resumedFrom-")
+                val code = conn.responseCode
+                if (code != 200 && code != 206) {
+                    LogCollector.log("下载失败，HTTP $code")
+                    conn.disconnect()
+                    // 416 = 续传区间非法（如服务端文件已变），丢弃重来
+                    if (code == 416) partFile.delete()
+                    return@repeat
+                }
+
+                // 206 = 服务端接受续传，追加写；200 = 忽略 Range，从头写
+                val append = code == 206 && resumedFrom > 0
+                val total = conn.contentLength.toLong() + (if (append) resumedFrom else 0L)
+                var downloaded = if (append) resumedFrom else 0L
+                reportDownloadProgress(downloaded, total)
+                conn.inputStream.use { input ->
+                    FileOutputStream(partFile, append).use { out ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            out.write(buffer, 0, read)
+                            downloaded += read
+                            reportDownloadProgress(downloaded, total)
+                        }
+                    }
+                }
+                conn.disconnect()
+
+                if (partFile.length() == 0L) {
+                    LogCollector.log("下载失败：文件为空")
+                    partFile.delete()
+                    return@repeat
+                }
+                if (total > 0 && partFile.length() < total) {
+                    LogCollector.log("下载不完整：${partFile.length()}/$total，保留断点续传")
+                    return@repeat
+                }
+                if (partFile.renameTo(finalFile)) {
+                    LogCollector.log("已下载到 ${finalFile.absolutePath}")
+                    return finalFile
+                }
+                LogCollector.log("下载完成但重命名失败：${partFile.absolutePath}")
+                return partFile
+            } catch (e: Exception) {
+                LogCollector.log("下载中断（保留已下载部分用于续传）：${e.message}")
+            }
+        }
+        return null
     }
 
     private fun extractTgz(tgz: File, destDir: File): Boolean {
@@ -272,6 +361,8 @@ object UpdateManager {
         var daemonWasRunning = false
 
         try {
+            installRunning = true
+            reportProgress(InstallStage.CHECKING)
             val local = getLocalVersions()
             freshInstall = !local.installed
             val action = if (freshInstall) "安装" else "更新"
@@ -311,9 +402,11 @@ object UpdateManager {
                 return Result(false, "创建解压目录失败")
             }
             extractDir = dir
+            reportProgress(InstallStage.EXTRACTING)
             if (!extractTgz(tgz, dir)) return Result(false, "解压失败")
 
             val binaries = findBinaries(dir) ?: return Result(false, "未在解压目录找到二进制文件")
+            reportProgress(InstallStage.REPLACING)
             if (!BinaryInstaller.stageBinaries(binaries.first, binaries.second)) {
                 return Result(false, "准备新二进制失败")
             }
@@ -338,6 +431,7 @@ object UpdateManager {
             }
             committed = true
 
+            reportProgress(InstallStage.VERIFYING)
             val (verified, detail) = verifyInstalled(remote)
             if (!verified) {
                 val rolledBack = rollback(context, backupCreated, daemonWasRunning)
@@ -345,6 +439,7 @@ object UpdateManager {
             }
 
             if (!freshInstall) {
+                reportProgress(InstallStage.RESTARTING)
                 if (!DaemonManager.startDaemon(context)) {
                     val rolledBack = rollback(context, backupCreated, restartDaemon = true)
                     return Result(false, "重启 tailscaled 失败${if (rolledBack) "，已回滚" else "，回滚失败"}")
@@ -352,6 +447,7 @@ object UpdateManager {
             }
 
             val message = if (freshInstall) "安装成功：$remote" else "更新成功：$remote"
+            BinaryInstaller.ensurePermissions()
             setAutoInstallSkipped(context, false)
             LogCollector.log(message)
             return Result(true, message)
@@ -367,6 +463,8 @@ object UpdateManager {
             BinaryInstaller.cleanupStaging()
             extractDir?.let { RootShell.exec("rm -rf '${it.absolutePath}'") }
             tgz?.let { RootShell.exec("rm -f '${it.absolutePath}'") }
+            installRunning = false
+            reportProgress(InstallStage.IDLE)
         }
     }
 

@@ -24,6 +24,12 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
 
     private var updatingSwitches = false
     private var versionLoaded = false
+    private var btnBinaryUpdate: TextView? = null
+    private var btnDeployCleanup: View? = null
+
+    private val installProgressListener: (UpdateManager.InstallProgress) -> Unit = { progress ->
+        activity?.runOnUiThread { renderInstallProgress(progress) }
+    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -33,6 +39,8 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         textUseProxyDesc = view.findViewById(R.id.text_use_proxy_desc)
         textVersion = view.findViewById(R.id.text_version)
         textResult = view.findViewById(R.id.text_result)
+        btnBinaryUpdate = view.findViewById(R.id.btn_binaryupdate)
+        btnDeployCleanup = view.findViewById(R.id.btn_deploy_cleanup)
 
         val prefs = PreferenceManager.getDefaultSharedPreferences(requireContext())
         switchProxy.isChecked = prefs.getBoolean("use_proxy", false)
@@ -44,9 +52,52 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
 
     override fun onResume() {
         super.onResume()
+        UpdateManager.addProgressListener(installProgressListener)
         refreshState()
         updateProxyDesc()
     }
+
+    override fun onPause() {
+        UpdateManager.removeProgressListener(installProgressListener)
+        super.onPause()
+    }
+
+    /** 前台展示安装/更新进度：结果区显示阶段与百分比，按钮文案随进度变化。 */
+    private fun renderInstallProgress(progress: UpdateManager.InstallProgress) {
+        if (!isAdded) return
+        val running = UpdateManager.installRunning
+        btnBinaryUpdate?.isEnabled = !running
+        btnDeployCleanup?.isEnabled = !running
+        btnBinaryUpdate?.text = when {
+            !running -> getString(R.string.text_binary_update)
+            progress.stage == UpdateManager.InstallStage.DOWNLOADING && progress.totalBytes > 0 ->
+                getString(R.string.install_btn_progress, progress.percent)
+            else -> getString(R.string.install_btn_busy)
+        }
+        if (!running) return
+
+        textResult.text = when (progress.stage) {
+            UpdateManager.InstallStage.CHECKING -> getString(R.string.install_stage_checking)
+            UpdateManager.InstallStage.DOWNLOADING ->
+                if (progress.totalBytes > 0) {
+                    getString(
+                        R.string.install_stage_downloading,
+                        progress.percent,
+                        mb(progress.downloadedBytes),
+                        mb(progress.totalBytes)
+                    )
+                } else {
+                    getString(R.string.install_stage_downloading_unknown, mb(progress.downloadedBytes))
+                }
+            UpdateManager.InstallStage.EXTRACTING -> getString(R.string.install_stage_extracting)
+            UpdateManager.InstallStage.REPLACING -> getString(R.string.install_stage_replacing)
+            UpdateManager.InstallStage.VERIFYING -> getString(R.string.install_stage_verifying)
+            UpdateManager.InstallStage.RESTARTING -> getString(R.string.install_stage_restarting)
+            UpdateManager.InstallStage.IDLE -> textResult.text
+        }
+    }
+
+    private fun mb(bytes: Long): Float = bytes / 1024f / 1024f
 
     /**
      * 动态更新"使用代理"行副标题：显示当前生效的代理 URL。
@@ -69,9 +120,9 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
 
         val typeLabel = if (useSocks) "SOCKS5" else "HTTP"
         textUseProxyDesc.text = if (url.isBlank()) {
-            "当前使用 $typeLabel（未配置地址）"
+            getString(R.string.proxy_active_unconfigured, typeLabel)
         } else {
-            "当前使用 $typeLabel $url"
+            getString(R.string.proxy_active, typeLabel, url)
         }
     }
 

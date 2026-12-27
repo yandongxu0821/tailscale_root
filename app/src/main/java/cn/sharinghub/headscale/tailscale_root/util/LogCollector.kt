@@ -274,7 +274,8 @@ object LogCollector {
     fun ensureReady() {
         RootShell.exec(listOf(
             "mkdir -p /data/local/tailscale",
-            "chmod 755 /data/local/tailscale",
+            // 与 BinaryInstaller.ensurePermissions 保持一致：目录 0755，便于其他应用调用 CLI
+            "chmod 0755 /data/local/tailscale",
             // 兼容清理旧版本留在 root 目录的 app.log（新版应用日志在应用私有目录）
             "rm -f /data/local/tailscale/app.log",
             "touch $DAEMON_LOG_PATH",

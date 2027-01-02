@@ -4,6 +4,7 @@
 > 截图证据在 `.screenshots/`（r01~r25 为 release 包实测，01~17 为 debug 包早期实测）。
 > 2026-12-25：新增「统一登录与节点配置管理重构」任务块 R1~R8，补充用户实测结论（第二节 2.7）与 `whoami --json` 源码核对；与现有设计冲突的事项已由用户决策，记录见第五节。
 > 2026-12-26：登录链路（UpConfig / up --json 流式 / AuthURL + ZXing 图形二维码 / auth-key / reset / 取消）在 MuMu（Android 15）打通，新增「清除部署」与控件中间态；本轮结论见 1.4，完成状态见 R1~R8、P0~P2，下一步见第七节。
+> 2027-01-02：在 vivo Y51t L（Android 5.1.1）上做了“关闭 app 全部路由动作 + 重启 + 手动连 BT PAN”的纯系统基线采集，得出多网卡默认路由的适配结论并落地到 2.1-beta5，见第八节。
 
 ## 一、本轮实测记录
 
@@ -296,3 +297,133 @@
 
 12. auth-key 安全传输（P2-11）：一次性二维码 / 剪贴板 / 文件导入，密钥不落盘。
 13. 回归清单全绿后清理第四节未验证项，并把 1.4 的实测记录并入正式文档。
+
+## 八、默认路由多网卡适配实测（2027-01-02，vivo Y51t L / Android 5.1.1）
+
+### 8.1 测试前提
+
+- 包：2.1-beta4 / versionCode 19（`main` 表单默认路由版本）。
+- 为了拿到“纯系统行为”基线，先在数据层关掉 app 的全部路由动作：`gateway_auto_enabled=false`、清除 `gateway_manual_ip` / `gateway_manual_locked` / `gateway_interface`、`auto_enable_wifi` 与 `auto_start_daemon` 均为 false，随后 `am force-stop`；用户在系统里禁用本应用自启动并重启手机。
+- BT PAN 由用户手动连接（手机作为 NAP 客户端）。连接前、连接后各抓一次 `ip rule`（v4/v6）、`ip route show table all`（v4/v6）与接口地址。
+
+### 8.2 连接前（重启后，无 WiFi / 无 BT PAN / 移动数据未起）
+
+- 接口：只有 `lo` 与 `rmnet0`（UP 但无 IP），无 `wlan0` / `bt-pan` / `tailscale0`。
+- `ip rule`（v4、v6 完全一致）：
+
+```
+0      from all lookup local
+10000  fwmark 0xc0000/0xd0000 → 99
+13000  fwmark 0x10063/0x1ffff → 97
+15000  fwmark 0x0/0x10000     → 99
+16000  fwmark 0x0/0x10000     → 98
+17000  fwmark 0x0/0x10000     → 97
+23000  fwmark 0x0/0xffff uidrange 0-0 → main      ← root 走 main
+32000  unreachable
+```
+
+- 路由：**任何表都没有 default**；main 表为空；root 流量落到 32000 直接 unreachable。
+
+### 8.3 连接后（BT PAN 已连）
+
+- `bt-pan`：v4 `192.168.44.10/24`；v6 `240a:4298:200:3886:…/64`（SLAAC，dynamic）+ `fe80::72d9:23ff:fe86:db3d/64`。
+- 新增 rule：`13000 fwmark 0x10064/0x1ffff → 1029`、`14000 oif bt-pan → 1029`、`19000 fwmark 0x64/0x1ffff → 1029`、`22000 fwmark 0x0/0xffff → 1029`。
+- 新增 per-net 表 **table 1029**：
+
+```
+default via 192.168.44.1 dev bt-pan  table 1029  proto static
+192.168.44.0/24 dev bt-pan            table 1029  proto static  scope link
+default via fe80::2abe:43ff:fedd:f6bf dev bt-pan  table 1029  proto ra  metric 1024  expires 7182sec   (v6)
+```
+
+- **main 表仍然没有 default**，只有内核加的链路路由 `192.168.44.0/24 dev bt-pan proto kernel src 192.168.44.10 metric 229`；v6 同样没有。
+
+### 8.4 结论（app 设计基线）
+
+1. **网关必须从 per-net 表取**：实测 main 表在这台设备上永远是空的，网关只在 1029。原实现只读 `ip route show default`（= main），全新安装且缓存为空时会“找不到网关”直接跳过配置。
+2. **表名不稳定**：同一个网络在重启前显示为 `table bt-pan`，重启后显示为 `table 1029`；main 表的行则**不带 `table` 字段**。所以解析只能按 `dev` 匹配，并用“有无 table 字段”区分 main 与 per-net 表。
+3. **main 必须补 default**：root 走 `23000 uidrange 0-0 → main`，tailscaled 自己会加 `5210 fwmark 0x80000/0xff0000 → main`；不补就落到 32000 unreachable。这正是 1.3 第 11 条（首次运行 `defaultRoute=` 空、控制面 `network is unreachable`）的根因。
+4. **v6 同样要补 main**：v6 默认路由只在 1029（`proto ra`，网关为链路本地地址），main 没有；`via fe80::… dev <iface>` 写入 main 合法。
+5. **只写 main 不碰 1029/rule 是安全的**：普通 App 走 `22000 → 1029`，我们写 main 只影响 uid0 与打了 0x80000 标记的 tailscaled。
+6. **netd 建表是异步的**：连接瞬间 1029 里可能还没有 default，配置前需要短轮询。
+7. **v6 RA 默认路由带 `expires`**：复制到 main 后不会自动过期，必须每次网络事件重建。
+8. 命令可用性：`ip -o -f inet addr show` 正常；`ip -o link show` 在本次出现过无输出卡死，解析统一只用 addr 命令。
+
+### 8.5 已落地改动（2.1-beta5 / versionCode 20）
+
+- 网关发现改为一次 `ip route show table all`，按 `dev` 解析 v4/v6 网关（优先非 main 表）：`defaultRoutes` / `gatewayOf` / `parseTableRoute`。
+- IPv6 也做 main 表多网卡默认路由，metric 规则与 v4 相同（优先网卡 100，其余 101…）。
+- 修清理逻辑 bug：“我们的条目”只按 metric 区间（100–199）判定，不再要求网卡仍在集合里 —— 所有网卡断开时也能清干净。
+- 新增 per-net 默认路由短轮询（500ms × 最多 5s，仅 v4、且无手动锁定时）。
+- 写入失败自动 `onlink` 重试（网关不在 main 同网段路由时的兜底）。
+- 诊断日志新增「网关发现」「默认路由规划 v4/v6」两行。
+- 单测：`parseTableRoute`（main 无 table 字段 / 表名为网卡名 / 数字 / v6 RA / unreachable）、`gatewayOf`（优先 per-net、无默认路由的网卡不串网关）。
+
+### 8.6 真机验证结果（2027-01-02 22:44，2.1-beta5 / 19，BT PAN 已连）
+
+- 触发方式：设置页点「获取网关」（`reconfigure(force = true)`）。
+- 日志：
+
+```
+网关发现(1 网卡): bt-pan v4=192.168.44.1/v6=fe80::2abe:43ff:fedd:f6bf
+默认路由规划 v4=[bt-pan via 192.168.44.1 m100] v6=[bt-pan via fe80::2abe:43ff:fedd:f6bf m100]，force=true
+main 表 IPv4默认路由已更新：bt-pan(metric 100)
+main 表 IPv6默认路由已更新：bt-pan(metric 100)
+```
+
+- main 表结果：`default via 192.168.44.1 dev bt-pan metric 100`、`default via fe80::2abe:43ff:fedd:f6bf dev bt-pan metric 100`；table 1029 与 `ip rule` **完全未被改动**。
+- 清理：手工插入 `default via 192.168.44.1 dev bt-pan metric 105` 后再刷新，105 条目被识别为自有区间并删除，只剩 metric 100。
+- 修复了「优先网卡」行标题被挤压竖排的问题（标题 `wrap_content`，取值 `0dp + weight` + 单行省略），2.1-beta6 / 21 已装机确认。
+
+### 8.6.1 重要修正：root 流量并不走 main（2027-01-02 22:50 双网卡复测发现）
+
+双网卡（wlan0 `192.168.137.103/24` + bt-pan `192.168.44.10/24`）实测时发现：
+
+- main 表已写入 `default via 192.168.137.1 dev wlan0 metric 100` 与 `default via 192.168.44.1 dev bt-pan metric 101`，但 `ip route get 8.8.8.8`、甚至 `ip route get 192.168.137.1`（就在 wlan0 同网段）都返回 `via 192.168.44.1 dev bt-pan`。
+- 原因在 rule 顺序：`22000 fwmark 0x0/0xffff → 1029` 排在 `23000 uidrange 0-0 → main` **之前**，未打标的 root 流量先命中 22000，落到 netd 的 per-net 表（本次是 bt-pan 的 1029），根本走不到 main。
+- 因此 8.6 里“ping 通就说明 main 路由生效”的结论**不成立**：之前 ping 成功走的是 1029 表。
+- main 表的真实消费者是 **tailscaled**：它在启动后自己添加 `5210 fwmark 0x80000/0xff0000 → main`、`5230 → default`、`5250 → unreachable`（见 8.2 重启前快照），带 0x80000 标记的流量才会查 main。要验证 main 路由，必须让 daemon 运行后再 `ip route get <ip> mark 0x80000`，或用 `ip rule` 确认 5210 存在。
+- 另一个观察：系统活跃默认网络是 **100 = Bluetooth Tethering**（`dumpsys connectivity`：BT Score 29 > WiFi Score 20，WiFi `everValidated{false}`），与我们静态优先级（wlan > bt-pan）相反。也就是说 tailscaled 会走 wlan0，而系统 App 走 bt-pan；如果该 WiFi 没有外网，tailscaled 会断而系统正常 —— 建议优先跟随系统活跃网络，静态优先级只做兜底。
+
+双网卡配置结果（静态优先级实现）：`wlan0 m100` + `bt-pan m101`，v6 只有 `bt-pan m100`（wlan0 无 RA 默认路由，日志有“wlan0 拿不到 IPv6网关，跳过”）；WiFi 关闭后内核淘汰 wlan0 条目，root 侧自动回落到 bt-pan（ping 仍通，但如上一节所述这次回落发生在 1029 表）。
+
+### 8.6.2 改为“跟随系统活跃网络”后的验证（2027-01-02 22:54，2.1-beta7 / 22）
+
+- 实现：`GatewayManager.systemActiveInterface()` 用 `ConnectivityManager.activeNetworkInfo` 的类型映射到网卡；优先顺序改为 **用户指定 > 系统活跃网络 > 静态优先级**，日志会打印 `优先网卡: bt-pan（系统活跃网络）`。
+- 结果（WiFi + BT PAN 并存，系统活跃网络 = BT PAN）：`bt-pan via 192.168.44.1 m100`、`wlan0 via 192.168.137.1 m101`，与 netd 的选择一致。
+- **main 路由生效证明**：daemon 启动后 `ip rule` 出现 `5210 fwmark 0x80000/0xff0000 → main`、`5230 → default`、`5250 unreachable`、`5270 → 52`；临时在 main 加 `198.51.100.1 dev lo` 后，
+  - `ip route get 198.51.100.1 mark 0x80000` → `198.51.100.1 dev lo`（**命中 main**）
+  - `ip route get 198.51.100.1`（无标记）→ `via 192.168.44.1 dev bt-pan`（走 1029）
+  - 删除临时路由后，标记流量回落为 `via 192.168.44.1 dev bt-pan`（即 main 里的 metric 100 条目）
+  这同时确认了：**tailscaled 的出网确实由我们写入 main 的默认路由决定**，而普通/root 未打标流量不受影响。
+
+### 8.6.3 IPv6 生效验证（2027-01-02 23:40，2.1-beta7 / 22）
+
+背景：tailscaled 在双栈可用时会优先用 IPv6 连控制面/DERP，若 main 表没有 v6 默认路由就会连不上控制面。
+
+- 基线：main 表只有我们写入的 `default via fe80::2abe:43ff:fedd:f6bf dev bt-pan metric 100`（v6 链路本地网关），netd 的 per-net 表里也有同一条 `proto ra` 默认路由。
+- tailscaled 确实在用 v6：`netstat -tn` 有 4 条 `tcp6 … ESTABLISHED`，源地址是 bt-pan 的全球地址 `240a:4298:200:3886:…`，目的均为 `:443`（控制面/DERP）。
+- **A/B 验证**：删除 main 里的 v6 默认路由后，已建立的 v6 连接不中断但出现 `Send-Q 3079/715/265` 堆积（数据发不出去）；恢复该路由 20s 后 Send-Q 全部归零、传输恢复，`ping6 2400:3200::1` 正常。
+  → 证明 tailscaled 的 v6 出网确实依赖我们写入 main 的这条默认路由。
+- 源地址选择正常：内核自动选用 bt-pan 的全球 v6 地址作为源，无需额外配置。
+- 已知缺口（✅ 已在 2.1-beta8 / 23 修复）：
+  1. **纯 v6 网卡会被忽略** → 已修：`allInterfaces()` 额外读 `ip -o -f inet6 addr show`，把“有全球 v6 地址但没有 v4”的网卡以 `ipv4=""` 补进列表（解析用 `parseAddr6Interface`，排除 fe80/lo/tailscale）；`planDefaults` 的 v4 分支跳过这类网卡、v6 分支正常为它写 main 默认路由；设置页网卡行显示「仅 IPv6」；BootService 的联网等待遇到纯 v6 网卡不再死等 ICMPv4。
+  2. **RA 过期后残留** → 已修：v6 网关不再走 `lastGateway` 缓存兜底，只认当前 per-net 表里的实时通告；一旦通告消失，本轮规划就不包含该网卡，`reconcile` 会把 main 里对应的旧条目删掉（日志 `main 表 IPv6默认路由已更新`）。仍有前提：需要一次网络事件或手动刷新来触发重算。
+- 单测补充 `parseAddr6Interface`（全球 v6 / fe80 链路本地 / ::1 / v4 行误判）。
+
+### 8.8 IPv4/IPv6 转发开关的持久化（2027-01-03）
+
+- 原实现只执行 `sysctl -w net.ipv4.ip_forward=…`，重启后内核参数回到默认值，开关状态丢失（UI 也只是回读 sysctl，不可信）。
+- Android 上没有 `sysctl.conf` 的生效机制、`persist.*` 属性也管不到内核参数，所以“用系统能力”最靠谱的落点就是**我们的开机自启服务**：把用户选择写进 SharedPreferences（`forward_ipv4_enabled` / `forward_ipv6_enabled`），在 BootService 的「阶段 2.5」按保存值重新 `sysctl -w` 一次（放在起 daemon 之前，保证 tailscaled 需要转发时已经就绪）。
+- 只有用户显式操作过（prefs 里存在对应键）才写入，避免覆盖系统默认策略。
+- 真机验证（21c6d937）：点开关 → prefs 落盘 `forward_ipv4_enabled=true`；手工 `sysctl -w net.ipv4.ip_forward=0` 后启动 BootService（模拟开机），日志出现 `恢复 IPv4 转发：开启`，`sysctl -n net.ipv4.ip_forward` 回到 1。
+
+### 8.7 仍待验证 / 待决策
+
+- **main 路由真实生效验证**：需要 daemon 运行（rule 5210 存在）后执行 `ip route get 223.5.5.5 mark 0x80000`，应命中选定网卡；否则用 `tailscale status` 是否 online 反证。
+- **优先网卡策略**：已按“跟随系统活跃网络，静态优先级兜底”实现并验证（见 8.6.2）。
+- ~~断链 fallback 完整验证~~（✅ 2027-01-02 23:25 已验证）：手动关闭 WiFi 后 `wlan0` 消失、`ip rule` 里的 wlan0 规则随之移除，main 表只剩 `bt-pan via 192.168.44.1 metric 100`（v4）与 v6 `bt-pan metric 100`，`ip route get 223.5.5.5 mark 0x80000` 仍走 bt-pan m100；app 收到断开广播后跑了一次 reconfigure（`1 网卡`、`force=false`、结论“已符合期望，无需改动”），说明 wlan0 的 m101 条目没有残留。注意本轮主用网卡就是 bt-pan，所以不涉及跨网卡切换，只验证了“消失的网卡被清理 + 标记流量不受影响”。
+- v6 的 RA 路由带 `expires`，复制到 main 后不会自动过期：换网/断链后需依赖下一次网络事件重建，长时间静置场景待观察。
+- ~~总开关关闭状态下 WiFi 广播路径是否真的跳过~~（✅ 2027-01-02 23:33 已验证）：关掉总开关（日志 `自动配置默认路由 关闭`）后打开 WiFi 并连上热点，日志只出现 `自动配置默认路由已关闭，跳过 WLAN 连接后的路由配置` 与 `…跳过 WLAN 断开后的路由清理`，没有任何 `网关发现` / `默认路由规划` 输出；main 表保持原样（仍只有 `bt-pan m100`，wlan0 只多了内核链路路由，未新增 m101 默认路由）。测试后已把开关恢复为开启并触发一次刷新，main 恢复为 `bt-pan m100` + `wlan0 m101`。
+  附带观察：断开方向的跳过日志在一次断开中重复出现 7 次（系统状态机重复回调），目前只是日志噪音，如需可加去重节流。
+- 测试方法备忘：这台 vivo ROM 上 `svc wifi disable` 不生效（`settings get global wifi_on` 仍为 1、WLAN 保持 CONNECTED），要断网必须手动关 WiFi 快捷开关。

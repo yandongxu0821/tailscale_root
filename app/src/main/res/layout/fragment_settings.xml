@@ -251,6 +251,57 @@
 
             </LinearLayout>
 
+            <!-- 上网网卡选择（多网卡时手动指定，默认按 有线>WiFi>蓝牙>蜂窝 优先级） -->
+            <LinearLayout
+                android:id="@+id/row_gateway_interface"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingTop="0dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="8dp">
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:contentDescription="@string/gateway_interface_title"
+                    app:srcCompat="@drawable/ic_swap"
+                    app:tint="@color/app_on_surface_variant" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:maxLines="1"
+                    android:text="@string/gateway_interface_title"
+                    android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
+
+                <TextView
+                    android:id="@+id/text_gateway_interface"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:gravity="end"
+                    android:maxLines="1"
+                    android:textAppearance="@style/TextAppearance.TailscaleRoot.RowSubtitle" />
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="6dp"
+                    android:contentDescription="@string/gateway_interface_title"
+                    app:srcCompat="@drawable/ic_chevron_right"
+                    app:tint="@color/app_on_surface_variant" />
+
+            </LinearLayout>
+
             <!-- 网关输入 + 应用按钮 -->
             <LinearLayout
                 android:layout_width="match_parent"
@@ -281,6 +332,17 @@
                     android:text="@string/gateway_apply" />
 
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/text_gateway_state"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="12dp"
+                android:text="@string/gateway_locked"
+                android:textAppearance="@style/TextAppearance.TailscaleRoot.RowSubtitleGray"
+                android:visibility="gone" />
 
             <View
                 android:layout_width="match_parent"
@@ -491,6 +553,58 @@
                 android:layout_marginEnd="0dp"
                 android:background="@color/app_outline" />
 
+            <!-- 开机自动连接 WiFi -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="16dp">
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:contentDescription="@string/auto_enable_wifi"
+                    app:srcCompat="@drawable/ic_nav_network"
+                    app:tint="@color/app_on_surface_variant" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/auto_enable_wifi"
+                        android:textAppearance="@style/TextAppearance.TailscaleRoot.RowTitle" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/auto_enable_wifi_desc"
+                        android:textAppearance="@style/TextAppearance.TailscaleRoot.RowSubtitleGray" />
+
+                </LinearLayout>
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/switch_auto_enable_wifi"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp" />
+
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="48dp"
+                android:layout_marginEnd="0dp"
+                android:background="@color/app_outline" />
+
+            <!-- 自动配置默认路由（总开关：开机 + WiFi 连接/断开） -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

@@ -14,6 +14,7 @@ import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.findNavController
 import cn.sharinghub.headscale.tailscale_root.R
 import cn.sharinghub.headscale.tailscale_root.NightModePrefs
+import cn.sharinghub.headscale.tailscale_root.core.BootService
 import cn.sharinghub.headscale.tailscale_root.core.GatewayManager
 import cn.sharinghub.headscale.tailscale_root.core.RootShell
 import cn.sharinghub.headscale.tailscale_root.util.LogCollector
@@ -30,11 +31,15 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
 
     // 高级网络
     private lateinit var editGateway: AppCompatEditText
+    private lateinit var btnApplyGateway: View
+    private lateinit var textGatewayState: TextView
+    private lateinit var textGatewayInterface: TextView
     private lateinit var switchIpv4: SwitchCompat
     private lateinit var switchIpv6: SwitchCompat
 
     // 开机自启
     private lateinit var switchAutoStartDaemon: SwitchCompat
+    private lateinit var switchAutoEnableWifi: SwitchCompat
     private lateinit var switchAutoConfigGateway: SwitchCompat
     private lateinit var switchLogAutoClean: SwitchCompat
 
@@ -55,9 +60,13 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         groupSocks5Proxy = view.findViewById(R.id.group_socks5_proxy)
         groupHttpProxy = view.findViewById(R.id.group_http_proxy)
         editGateway = view.findViewById(R.id.edit_gateway)
+        btnApplyGateway = view.findViewById(R.id.btn_apply_gateway)
+        textGatewayState = view.findViewById(R.id.text_gateway_state)
+        textGatewayInterface = view.findViewById(R.id.text_gateway_interface)
         switchIpv4 = view.findViewById(R.id.switch_ipv4)
         switchIpv6 = view.findViewById(R.id.switch_ipv6)
         switchAutoStartDaemon = view.findViewById(R.id.switch_auto_start_daemon)
+        switchAutoEnableWifi = view.findViewById(R.id.switch_auto_enable_wifi)
         switchAutoConfigGateway = view.findViewById(R.id.switch_auto_config_gateway)
         switchLogAutoClean = view.findViewById(R.id.switch_log_auto_clean)
         textAppVersion = view.findViewById(R.id.text_app_version)
@@ -112,30 +121,35 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             findNavController().navigate(R.id.navigation_wifi_priority)
         }
 
-        // 默认网关 — 刷新按钮
+        // 上网网卡选择（多网卡并存时手动指定）
+        view.findViewById<View>(R.id.row_gateway_interface).setOnClickListener {
+            showGatewayInterfaceDialog()
+        }
+
+        // 默认网关 — 刷新按钮（解除锁定，重新以 DHCP/现有路由的网关为准）
         view.findViewById<View>(R.id.btn_refresh_gateway).setOnClickListener {
+            val ctx = requireContext().applicationContext
             Thread {
-                val ctx = requireContext().applicationContext
+                GatewayManager.releaseManualGateway(ctx)
                 val res = GatewayManager.reconfigure(ctx, force = true)
-                if (res.gatewayIpv4.isNotEmpty()) {
-                    activity?.runOnUiThread {
-                        if (isAdded) editGateway.setText(res.gatewayIpv4)
-                    }
+                activity?.runOnUiThread {
+                    if (!isAdded) return@runOnUiThread
+                    updateGatewayLockState(locked = false)
+                    if (res.gatewayIpv4.isNotEmpty()) editGateway.setText(res.gatewayIpv4)
                 }
             }.start()
         }
 
-        // 默认网关 — 应用按钮
+        // 默认网关 — 应用按钮（校验通过后锁定，刷新前自动逻辑不再覆盖）
         view.findViewById<View>(R.id.btn_apply_gateway).setOnClickListener {
             val ip = editGateway.text?.toString()?.trim().orEmpty()
-            val ipv4Regex = Regex("^((25[0-5]|2[0-4]\\d|1\\d{2}|[1-9]?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1\\d{2}|[1-9]?\\d)$")
-            if (ip.isEmpty() || !ipv4Regex.matches(ip)) {
-                LogCollector.log("输入的网关地址无效", "app")
-                return@setOnClickListener
-            }
+            val ctx = requireContext().applicationContext
             Thread {
-                val result = RootShell.exec("ip route add default via $ip dev wlan0")
-                LogCollector.log("默认网关设置成 $ip，success=${result.success}", "app")
+                val check = GatewayManager.applyManualGateway(ctx, ip)
+                activity?.runOnUiThread {
+                    if (!isAdded) return@runOnUiThread
+                    updateGatewayLockState(locked = check.ok, invalidInput = !check.ok)
+                }
             }.start()
         }
 
@@ -172,13 +186,24 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             LogCollector.log("开机自启守护进程 ${if (isChecked) "开启" else "关闭"}", "app")
         }
 
-        // 开机自启网关
-        switchAutoConfigGateway.setOnCheckedChangeListener { _, isChecked ->
-            PreferenceManager.getDefaultSharedPreferences(requireContext()).edit {
-                putBoolean("auto_config_gateway", isChecked)
-                putBoolean("auto_enable_wifi", isChecked)
+        // 开机自动连接 WiFi
+        switchAutoEnableWifi.setOnCheckedChangeListener { _, isChecked ->
+            val prefs = PreferenceManager.getDefaultSharedPreferences(requireContext())
+            // 回显赋值也会触发监听，值没变就不写、不记日志
+            if (prefs.getBoolean("auto_enable_wifi", false) == isChecked) {
+                return@setOnCheckedChangeListener
             }
-            LogCollector.log("开机自启网关 ${if (isChecked) "开启" else "关闭"}", "app")
+            prefs.edit { putBoolean("auto_enable_wifi", isChecked) }
+            LogCollector.log("开机自动连接 WiFi ${if (isChecked) "开启" else "关闭"}", "app")
+        }
+
+        // 自动配置默认路由（总开关：开机 + WiFi 连接/断开）
+        switchAutoConfigGateway.setOnCheckedChangeListener { _, isChecked ->
+            if (GatewayManager.isAutoEnabled(requireContext()) == isChecked) {
+                return@setOnCheckedChangeListener
+            }
+            GatewayManager.setAutoEnabled(requireContext(), isChecked)
+            LogCollector.log("自动配置默认路由 ${if (isChecked) "开启" else "关闭"}", "app")
         }
 
         // 日志自动清理
@@ -217,6 +242,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     override fun onResume() {
         super.onResume()
         loadRuntimeState()
+        refreshGatewayInterfaceRow()
     }
 
     private fun loadPrefs() {
@@ -244,9 +270,15 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         }
 
         switchAutoStartDaemon.isChecked = prefs.getBoolean("auto_start_daemon", false)
-        switchAutoConfigGateway.isChecked = prefs.getBoolean("auto_config_gateway", false)
+        switchAutoEnableWifi.isChecked = prefs.getBoolean("auto_enable_wifi", false)
+        switchAutoConfigGateway.isChecked = GatewayManager.isAutoEnabled(requireContext())
         switchLogAutoClean.isChecked = prefs.getBoolean(LogCollector.PREF_AUTO_CLEAN, true)
         updateProxyFieldVisibility()
+
+        // 默认网关：手动锁定后直接回显锁定值，不再用当前路由覆盖
+        val lockedGateway = GatewayManager.lockedGateway(requireContext())
+        if (lockedGateway != null) editGateway.setText(lockedGateway)
+        updateGatewayLockState(locked = lockedGateway != null)
 
         // 深色模式
         val autoDark = NightModePrefs.isAutoDark(requireContext())
@@ -316,11 +348,90 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     }
 
     /**
+     * 手动锁定网关后的界面状态：
+     * 输入框和应用按钮置灰不可用，提示"已锁定"；只有右上角"获取网关"能解锁。
+     *
+     * @param invalidInput true 表示刚才的应用请求没通过校验，提示"网关地址无效"
+     */
+    private fun updateGatewayLockState(locked: Boolean, invalidInput: Boolean = false) {
+        editGateway.isEnabled = !locked
+        editGateway.alpha = if (locked) 0.6f else 1f
+        btnApplyGateway.isEnabled = !locked
+        btnApplyGateway.alpha = if (locked) 0.5f else 1f
+
+        when {
+            invalidInput -> {
+                textGatewayState.setText(R.string.gateway_invalid)
+                textGatewayState.visibility = View.VISIBLE
+            }
+            locked -> {
+                textGatewayState.setText(R.string.gateway_locked)
+                textGatewayState.visibility = View.VISIBLE
+            }
+            else -> textGatewayState.visibility = View.GONE
+        }
+    }
+
+    /**
+     * "上网网卡"行：展示当前生效网卡。
+     * 自动模式显示"自动：wlan0（192.168.1.5/24）"，手动指定后只显示网卡名与地址。
+     */
+    private fun refreshGatewayInterfaceRow() {
+        val ctx = requireContext().applicationContext
+        Thread {
+            val iface = GatewayManager.resolveInterface(ctx)
+            activity?.runOnUiThread {
+                if (!isAdded) return@runOnUiThread
+                val addr = iface?.addressLabel().orEmpty()
+                textGatewayInterface.text = when {
+                    iface == null -> getString(R.string.gateway_interface_none)
+                    else -> getString(R.string.gateway_interface_value, iface.name, addr)
+                }
+            }
+        }.start()
+    }
+
+    /** 网卡选择列表：第一项"跟随系统"，其余为当前可用网卡（纯 v6 网卡显示为"仅 IPv6"）。 */
+    private fun showGatewayInterfaceDialog() {
+        val ctx = requireContext().applicationContext
+        Thread {
+            val list = GatewayManager.allInterfaces()
+            val selected = GatewayManager.selectedInterfaceName(ctx)
+            activity?.runOnUiThread {
+                if (!isAdded) return@runOnUiThread
+                val labels = mutableListOf(getString(R.string.gateway_interface_auto))
+                labels += list.map { "${it.name}  ${it.addressLabel()}" }
+                val matched = list.indexOfFirst { it.name == selected }
+                val checked = if (selected.isEmpty() || matched < 0) 0 else matched + 1
+                AlertDialog.Builder(requireContext())
+                    .setTitle(R.string.gateway_interface_title)
+                    .setSingleChoiceItems(labels.toTypedArray(), checked) { dialog, which ->
+                        dialog.dismiss()
+                        val name = if (which == 0) "" else list[which - 1].name
+                        if (name == selected) return@setSingleChoiceItems
+                        GatewayManager.selectInterface(ctx, name)
+                        LogCollector.log("上网网卡选择为 ${name.ifEmpty { "自动" }}", "app")
+                        refreshGatewayInterfaceRow()
+                        // 立刻按新网卡重配默认路由（手动网关锁定时沿用锁定值）
+                        Thread { GatewayManager.reconfigure(ctx, force = true) }.start()
+                    }
+                    .setNegativeButton(R.string.action_cancel, null)
+                    .show()
+            }
+        }.start()
+    }
+
+    /**
      * 从系统实时读取：当前默认网关、IPv4/IPv6 转发状态。
+     * 网关被手动锁定时不读取，避免把用户填的值覆盖掉。
      */
     private fun loadRuntimeState() {
+        val locked = GatewayManager.lockedGateway(requireContext())
+        val ctx = requireContext().applicationContext
+        val prefs = PreferenceManager.getDefaultSharedPreferences(ctx)
         Thread {
-            val gateway = RootShell.exec("ip route show default | awk '/default/ {print \$3}'")
+            // 多网卡时 main 表里有多条默认路由，这里只回显优先网卡的网关
+            val gateway = if (locked == null) GatewayManager.preferredGateway(ctx) else ""
             val ipv4 = RootShell.exec("sysctl -n net.ipv4.ip_forward")
             val ipv6 = RootShell.exec("sysctl -n net.ipv6.conf.all.forwarding")
 
@@ -328,8 +439,9 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                 if (!isAdded) return@runOnUiThread
                 switchIpv4.setOnCheckedChangeListener(null)
                 switchIpv6.setOnCheckedChangeListener(null)
-                if (gateway.success && gateway.output.trim().isNotEmpty()) {
-                    editGateway.setText(gateway.output.trim())
+                updateGatewayLockState(locked = locked != null)
+                if (gateway.isNotEmpty()) {
+                    editGateway.setText(gateway)
                 }
                 switchIpv4.isChecked = ipv4.success && ipv4.output.trim() == "1"
                 switchIpv6.isChecked = ipv6.success && ipv6.output.trim() == "1"
@@ -337,6 +449,8 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                     val v = if (isChecked) "1" else "0"
                     Thread {
                         RootShell.exec("sysctl -w net.ipv4.ip_forward=$v")
+                        // 记下来给开机恢复用：sysctl 重启后不保留
+                        prefs.edit().putBoolean(BootService.PREF_FORWARD_IPV4, isChecked).apply()
                         LogCollector.log("IPv4 转发 ${if (isChecked) "开启" else "关闭"}", "app")
                     }.start()
                 }
@@ -344,6 +458,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                     val v = if (isChecked) "1" else "0"
                     Thread {
                         RootShell.exec("sysctl -w net.ipv6.conf.all.forwarding=$v")
+                        prefs.edit().putBoolean(BootService.PREF_FORWARD_IPV6, isChecked).apply()
                         LogCollector.log("IPv6 转发 ${if (isChecked) "开启" else "关闭"}", "app")
                     }.start()
                 }

@@ -42,6 +42,10 @@ class WifiChangeReceiver : BroadcastReceiver() {
         when (state) {
             NetworkInfo.State.CONNECTED -> Thread {
                 try {
+                    if (!GatewayManager.shouldAutoConfigure(appContext)) {
+                        LogCollector.log("自动配置默认路由已关闭，跳过 WLAN 连接后的路由配置")
+                        return@Thread
+                    }
                     // 等 DHCP 稳定一下再配路由
                     Thread.sleep(1_500)
                     GatewayManager.reconfigure(appContext, force = false)
@@ -52,15 +56,21 @@ class WifiChangeReceiver : BroadcastReceiver() {
 
             NetworkInfo.State.DISCONNECTED -> Thread {
                 try {
-                    val routeCheckV4 = RootShell.exec("ip route show")
-                    if (routeCheckV4.output.contains("default via")) {
-                        RootShell.exec("ip route delete default")
+                    if (!GatewayManager.isAutoEnabled(appContext)) {
+                        LogCollector.log("自动配置默认路由已关闭，跳过 WLAN 断开后的路由清理")
+                        return@Thread
                     }
-                    val routeCheckV6 = RootShell.exec("ip -6 route show")
-                    if (routeCheckV6.output.contains("default via")) {
-                        RootShell.exec("ip -6 route delete default")
+                    // 只清理挂在 WiFi 网卡上的默认路由；
+                    // bt-pan / eth0 / rmnet_data0 等其它上网通道不能动，否则会直接断网。
+                    val v4Devs = wifiDefaultRouteDevs("ip route show default")
+                    v4Devs.forEach { RootShell.exec("ip route delete default dev $it") }
+
+                    val v6Devs = wifiDefaultRouteDevs("ip -6 route show default")
+                    v6Devs.forEach { RootShell.exec("ip -6 route delete default dev $it") }
+
+                    if (v4Devs.isNotEmpty() || v6Devs.isNotEmpty()) {
+                        LogCollector.log("WLAN 断开，已清理默认路由 dev=${(v4Devs + v6Devs).distinct()}")
                     }
-                    LogCollector.log("WLAN 断开，已清理默认路由")
                 } catch (t: Throwable) {
                     LogCollector.log("WLAN 断开清理路由异常: ${t.message}")
                 }
@@ -69,4 +79,14 @@ class WifiChangeReceiver : BroadcastReceiver() {
             else -> Unit
         }
     }
+
+    /** 从路由表里挑出挂在 wlan* 网卡上的默认路由，返回对应网卡名。 */
+    private fun wifiDefaultRouteDevs(cmd: String): List<String> =
+        RootShell.exec(cmd).output.lines()
+            .filter { it.startsWith("default") }
+            .mapNotNull { line ->
+                Regex("\\bdev\\s+(\\S+)").find(line)?.groupValues?.get(1)
+            }
+            .filter { it.startsWith("wlan") }
+            .distinct()
 }

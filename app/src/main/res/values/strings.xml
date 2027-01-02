@@ -101,13 +101,20 @@
     <string name="gateway_refresh">获取网关</string>
     <string name="gateway_hint">网关地址</string>
     <string name="gateway_invalid">网关地址无效</string>
+    <string name="gateway_locked">配置已锁定不再自动更新；点击右上角“获取网关”解锁</string>
+    <string name="gateway_interface_title">优先网卡</string>
+    <string name="gateway_interface_auto">跟随系统</string>
+    <string name="gateway_interface_value">%1$s（%2$s）</string>
+    <string name="gateway_interface_none">未检测到</string>
     <string name="text_boot_autostart">自启动</string>
     <string name="auto_start_daemon">启动守护进程</string>
     <string name="auto_start_daemon_desc">开机 15 秒后启动</string>
-    <string name="auto_config_gateway">WiFi 和路由</string>
-    <string name="auto_config_gateway_desc">连接 WiFi、配置默认路由</string>
+    <string name="auto_config_gateway">自动配置默认路由</string>
+    <string name="auto_config_gateway_desc">自动维护 Main 路由表里的默认路由</string>
+    <string name="auto_enable_wifi">开机自动连接 WiFi</string>
+    <string name="auto_enable_wifi_desc">开机后自动打开 WiFi 并连接已保存的网络</string>
     <string name="log_auto_clean">日志自动清理</string>
-    <string name="log_auto_clean_desc">超过 512KB 时清理久远日志</string>
+    <string name="log_auto_clean_desc">清理阈值：按大小 512KB</string>
     <string name="forward_v4">启用 IPv4 转发</string>
     <string name="forward_v4_desc">允许本机转发 IPv4 流量</string>
     <string name="forward_v6">启用 IPv6 转发</string>
@@ -136,7 +143,7 @@
     <string name="section_proxy">代理</string>
     <string name="section_tailscale">Tailscale</string>
     <string name="check_update_proxy">通过代理检查更新</string>
-    <string name="check_update_proxy_desc">从远程拉取二进制版本时走代理</string>
+    <string name="check_update_proxy_desc">通过代理从远程拉取可执行文件版本</string>
 
     <string name="use_socks5">使用 SOCKS5 代理</string>
     <string name="use_socks5_desc">关闭时使用 HTTP 代理</string>
@@ -147,7 +154,7 @@
     <string name="http_proxy_url">http://127.0.0.1:8080</string>
     <string name="section_boot">开机自启</string>
     <string name="wifi_priority_title">优先 WiFi 网络</string>
-    <string name="wifi_priority_desc">开机时优先连接勾选的网络</string>
+    <string name="wifi_priority_desc">开机触发连接选中的网络</string>
     <string name="wifi_priority_section">已保存的网络</string>
     <string name="wifi_priority_hint">选择后开机自启时优先连接这些网络\n未选择时自动选择信号最强的已保存网络</string>
     <string name="wifi_priority_empty">没有已保存的 WiFi 网络</string>

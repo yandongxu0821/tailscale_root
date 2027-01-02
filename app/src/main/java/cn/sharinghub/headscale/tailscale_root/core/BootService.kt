@@ -122,6 +122,11 @@ class BootService : Service() {
             GatewayManager.reconfigure(this, force = true)
         }
 
+        // ── 阶段 2.5：恢复 IPv4/IPv6 转发开关 ──────────────────────────────
+        // sysctl 的转发开关重启后会回到默认值，这里按用户上次在设置页的选择恢复，
+        // 否则 tailscaled 作为出口/子网路由节点时会因未开转发而失效。
+        applyForwardingPrefs()
+
         // ── 阶段 3：启 tailscaled 守护进程 ─────────────────────────────────
         var daemonOk = false
         if (wantDaemon) {
@@ -151,16 +156,34 @@ class BootService : Service() {
     // ────────────────────────────────────────────────────────────────────
 
     /**
-     * 轮询等待 wlan0 拿到 IPv4 且公网连通（ping 223.5.5.5，不依赖 DNS）。
-     * 最多等 maxWaitMs。
+     * 按设置页保存的开关恢复 IPv4/IPv6 转发。
+     * 只在用户显式操作过（prefs 里存在对应键）时写入，避免覆盖系统默认策略。
+     */
+    private fun applyForwardingPrefs() {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+        if (prefs.contains(PREF_FORWARD_IPV4)) {
+            val on = prefs.getBoolean(PREF_FORWARD_IPV4, false)
+            RootShell.exec("sysctl -w net.ipv4.ip_forward=${if (on) 1 else 0}")
+            LogCollector.log("恢复 IPv4 转发：${if (on) "开启" else "关闭"}")
+        }
+        if (prefs.contains(PREF_FORWARD_IPV6)) {
+            val on = prefs.getBoolean(PREF_FORWARD_IPV6, false)
+            RootShell.exec("sysctl -w net.ipv6.conf.all.forwarding=${if (on) 1 else 0}")
+            LogCollector.log("恢复 IPv6 转发：${if (on) "开启" else "关闭"}")
+        }
+    }
+
+    /**
+     * 轮询等待上网网卡拿到 IPv4 且公网连通（ping 223.5.5.5，不依赖 DNS）。
+     * 网卡由 [GatewayManager.resolveInterface] 决定（用户指定的优先，否则按
+     * 有线 > WiFi > 蓝牙共享 > 蜂窝 的优先级），不再写死 wlan0。最多等 maxWaitMs。
      */
     private fun waitForWifiAndDns(maxWaitMs: Long): Boolean {
         val deadline = System.currentTimeMillis() + maxWaitMs
         while (System.currentTimeMillis() < deadline) {
-            // 1. wlan0 是否有 IPv4 地址
-            val ipRes = RootShell.exec("ip -f inet addr show wlan0 2>/dev/null")
-            val hasIp = ipRes.output.contains("inet ")
-            if (!hasIp) {
+            // 1. 是否有可用网卡且已拿到 IPv4
+            val iface = GatewayManager.resolveInterface(this)
+            if (iface == null) {
                 Thread.sleep(3_000)
                 continue
             }
@@ -169,7 +192,12 @@ class BootService : Service() {
             val ping = RootShell.exec("ping -c1 -W2 223.5.5.5 >/dev/null 2>&1 && echo OK")
             if (ping.output.contains("OK")) return true
 
-            LogCollector.log("wlan0 已有 IP，但公网暂不可达，继续等待")
+            // 只有 IPv6 的网络：ICMPv4 必然不通，不能因此卡住开机流程
+            if (iface.ipv4.isEmpty()) {
+                LogCollector.log("${iface.name} 仅提供 IPv6，跳过 IPv4 连通性等待")
+                return true
+            }
+            LogCollector.log("${iface.name} 已有 IP(${iface.ipv4})，但公网暂不可达，继续等待")
             Thread.sleep(3_000)
         }
         return false
@@ -270,6 +298,10 @@ class BootService : Service() {
         const val EXTRA_WANT_TAILSCALE = "want_tailscale"
         const val EXTRA_USE_PROXY = "use_proxy"
 
+        /** 设置页「启用 IPv4/IPv6 转发」开关的持久化键（sysctl 重启后不保留，需要开机恢复） */
+        const val PREF_FORWARD_IPV4 = "forward_ipv4_enabled"
+        const val PREF_FORWARD_IPV6 = "forward_ipv6_enabled"
+
         /** 网络就绪的最大重试次数（开机时 WiFi/DHCP 起得慢时兜底） */
         private const val MAX_NET_ATTEMPTS = 3
 
@@ -282,7 +314,8 @@ class BootService : Service() {
         fun startFromPrefs(context: Context) {
             val prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
             val wantWifi = prefs.getBoolean("auto_enable_wifi", false)
-            val wantGw = prefs.getBoolean("auto_config_gateway", false)
+            // 总开关关闭且没有手动锁定时不碰路由表
+            val wantGw = GatewayManager.shouldAutoConfigure(context)
             val wantDaemon = prefs.getBoolean("auto_start_daemon", false)
             val wantTailscale = prefs.getBoolean("auto_start_tailscale", false)
             val useProxy = prefs.getBoolean("use_proxy", false)
